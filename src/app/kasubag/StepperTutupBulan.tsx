@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { RiCheckLine, RiLockLine } from "react-icons/ri";
 import {
-  AWALAN_CATATAN_UANG_MAKAN,
   type KodeLangkah,
   type LangkahPeriode,
   type StatusLangkah,
@@ -99,7 +98,6 @@ export function StepperTutupBulan({
           const terakhir = i === langkah.length - 1;
           const tampilAngka = l.angka !== null && l.angka.y > 0;
           const persen = l.angka && l.angka.y > 0 ? Math.round((l.angka.x / l.angka.y) * 100) : 0;
-          const adaCatatanUangMakan = l.catatan?.some((c) => c.startsWith(AWALAN_CATATAN_UANG_MAKAN)) ?? false;
           const judul = (
             <span className={l.status === "AKTIF" ? "font-bold" : "font-semibold"}>{l.judul}</span>
           );
@@ -165,23 +163,10 @@ export function StepperTutupBulan({
                   <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{l.deskripsi}</p>
                 </div>
 
-                {l.catatan && l.catatan.length > 0 && (
-                  <ul className="mt-3 space-y-1 border-l-2 border-biru bg-surface-2 py-1.5 pl-3 pr-2 text-xs text-ink-2">
-                    {l.catatan.map((c) => (
-                      <li key={c}>{c}</li>
-                    ))}
-                    {adaCatatanUangMakan && (
-                      <li>
-                        <Link
-                          href={`/uang-makan?${qPeriode}`}
-                          className="font-semibold text-biru underline-offset-4 hover:underline"
-                        >
-                          Periksa uang makan
-                        </Link>
-                      </li>
-                    )}
-                  </ul>
-                )}
+                {/* Catatan langkah (uang makan belum dihitung, Tukin menunggu
+                    predikat, dst.) SENGAJA tidak ditampilkan di kartu ini -
+                    membuat kartunya memanjang (keputusan user 2026-12-02).
+                    Rinciannya ada di halaman Kalkulasi Unit. */}
               </div>
             </li>
           );
