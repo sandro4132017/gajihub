@@ -65,3 +65,16 @@ describe("namaBergelarSpkl (pengecualian SPKL: bergelar, keputusan user 2026-11-
     expect(namaBergelarSpkl({ nama: "Ani Contoh", gelarBelakang: "M.M. , S.Sos." })).toBe("Ani Contoh, M.M. , S.Sos.");
   });
 });
+
+describe("judulkanNama - singkatan bertitik", () => {
+  it("huruf sesudah titik ikut kapital (data palsu)", () => {
+    expect(judulkanNama("M.SATRIO PRATOMO")).toBe("M.Satrio Pratomo");
+    expect(judulkanNama("JOSEPH ANDAR P.C.H. SIHOMBING")).toBe("Joseph Andar P.C.H. Sihombing");
+    expect(judulkanNama("MHD.HAMMAM")).toBe("Mhd.Hammam");
+  });
+
+  it("apostrof tetap tidak memicu kapital; nama yang sudah rapi tidak disentuh", () => {
+    expect(judulkanNama("NUR'AINI")).toBe("Nur'aini");
+    expect(judulkanNama("M.satrio Pratomo")).toBe("M.satrio Pratomo");
+  });
+});

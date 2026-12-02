@@ -22,7 +22,7 @@ import {
   TARIF_UANG_MAKAN_LEMBUR_PER_HARI,
   kurungTarifSbm,
 } from "../../../business-logic/tarifSbm";
-import { statusUnit } from "../../../business-logic/pengirimanUnit";
+import { LABEL_KOMPONEN_KIRIM, statusPerKomponen } from "../../../business-logic/pengirimanUnit";
 import { periodeDariTanggal, validasiAlasanKoreksi } from "../../../business-logic/koreksiPresensi";
 import { periksaBuktiKoreksi, tulisBuktiKoreksi } from "../../../lib/storage/buktiKoreksi";
 import { rekapUnitTerkunciUntukTanggal } from "../../../lib/koreksiPresensiDb";
@@ -59,12 +59,19 @@ export interface KalkulasiMassalFormState {
      * semenit sebelumnya. Jumlahnya tetap dilaporkan lewat `dilewatiPredikat`.
      */
     detailDilewati: string[];
-    /** Berapa yang dilewati KARENA predikat - sesuai persetujuan, bukan temuan. */
-    dilewatiPredikat: number;
     /**
-     * Pegawai yang Tukin-nya BERHASIL dihitung tapi Uang Makan/Lembur-nya
-     * tidak. Dipisah dari `detailDilewati` karena artinya beda jauh: yang di
-     * sini datanya TERSIMPAN sebagian, bukan gagal total.
+     * Berapa yang Tukin-nya dilewati KARENA predikat. Uang makan & lembur
+     * mereka tetap dihitung (predikat hanya bobot 70% Tukin, Pasal 5).
+     */
+    dilewatiPredikat: number;
+    /** Cacah per komponen yang benar-benar tersimpan pada jalan ini. */
+    dihitungTukin: number;
+    dihitungUangMakan: number;
+    dihitungLembur: number;
+    /**
+     * Pegawai yang datanya TERSIMPAN sebagian (mis. uang makan tersimpan tapi
+     * Tukin tidak, atau sebaliknya), plus catatan perubahan tarif karena
+     * aturan khusus. Dipisah dari `detailDilewati` karena artinya beda jauh.
      */
     detailSebagian: string[];
   };
@@ -110,6 +117,19 @@ export async function kalkulasiMassalTukinUangMakanAction(
       return { error: "Peran kamu tidak berwenang mengajukan kalkulasi massal unit ini." };
     }
 
+    // KOMPONEN yang dihitung (keputusan user 2026-12-01): Tukin dan Uang
+    // Makan & Lembur dihitung TERPISAH, karena predikat kinerja hanya dipakai
+    // Tukin (bobot 70%, Pasal 5) - uang makan & lembur (SBM, PMK 32/2025)
+    // tidak boleh ikut menunggunya. Kosong = keduanya (pemanggil lama).
+    // Dipisah juga supaya menghitung ulang Tukin tidak menyentuh calculatedAt
+    // uang makan, yang akan membuat SPTJM Uang Makan basi tanpa alasan.
+    const komponenMentah = String(formData.get("komponen") ?? "");
+    if (komponenMentah !== "" && komponenMentah !== "TUKIN" && komponenMentah !== "UANG_MAKAN") {
+      return { error: "Komponen kalkulasi tidak dikenali." };
+    }
+    let mintaTukin = komponenMentah !== "UANG_MAKAN";
+    let mintaUangMakan = komponenMentah !== "TUKIN";
+
     // --- KUNCI PENGIRIMAN ---
     //
     // Unit yang rekapnya sudah dikirim ke PPABP TIDAK boleh dihitung ulang.
@@ -121,15 +141,25 @@ export async function kalkulasiMassalTukinUangMakanAction(
     // Dicek di SERVER, bukan cuma dengan menyembunyikan tombolnya: tombol
     // yang hilang tidak menghentikan permintaan yang dikirim ulang dari
     // DevTools atau dari tab yang sudah lama terbuka sebelum unit mengirim.
-    const pengiriman = await prisma.pengirimanUnit.findUnique({
-      where: {
-        satuanKerja_periodeBulan_periodeTahun: { satuanKerja, periodeBulan, periodeTahun },
-      },
+    //
+    // PER KOMPONEN (keputusan user 2026-12-01): komponen yang sudah terkirim
+    // tidak ditulis; komponen lain tetap boleh dihitung.
+    const barisKirim = await prisma.pengirimanUnit.findMany({
+      where: { satuanKerja, periodeBulan, periodeTahun },
     });
-    if (statusUnit(pengiriman).terkunci) {
+    const kunci = statusPerKomponen(barisKirim);
+    const komponenTerkunci: string[] = [];
+    if (mintaTukin && kunci.TUKIN.terkunci) {
+      mintaTukin = false;
+      komponenTerkunci.push(LABEL_KOMPONEN_KIRIM.TUKIN);
+    }
+    if (mintaUangMakan && kunci.UANG_MAKAN.terkunci) {
+      mintaUangMakan = false;
+      komponenTerkunci.push(LABEL_KOMPONEN_KIRIM.UANG_MAKAN);
+    }
+    if (!mintaTukin && !mintaUangMakan) {
       return {
-        error:
-          "Rekap periode ini sudah dikirim ke PPABP dan terkunci, jadi tidak bisa dihitung ulang. Kalau ada yang perlu diperbaiki, minta PPABP mengembalikannya lebih dulu.",
+        error: `Rekap ${komponenTerkunci.join(" dan ")} periode ini sudah dikirim ke PPABP dan terkunci, jadi tidak bisa dihitung ulang. Kalau ada yang perlu diperbaiki, minta PPABP mengembalikannya lebih dulu.`,
       };
     }
 
@@ -166,23 +196,38 @@ export async function kalkulasiMassalTukinUangMakanAction(
     // unit, jadi "harus ada N file" adalah angka yang tidak dipunyai sistem.
     const lanjutkanTanpaLengkap = formData.get("lanjutkanTanpaLengkap") === "1";
     const nipAktif = pegawaiList.filter((p) => p.statusPegawai === "AKTIF");
+    // nilaiAngka ikut diambil di sini - dipakai lagi di loop di bawah, jadi
+    // tidak perlu satu findUnique per pegawai.
     const punyaPredikat = await prisma.predikatKinerja.findMany({
       where: { pegawaiId: { in: nipAktif.map((p) => p.id) }, periodeBulan, periodeTahun },
-      select: { pegawaiId: true },
+      select: { pegawaiId: true, nilaiAngka: true },
     });
     const setPunya = new Set(punyaPredikat.map((k) => k.pegawaiId));
+    const predikatPerPegawai = new Map(punyaPredikat.map((k) => [k.pegawaiId, k]));
     const belumPunyaPredikat = nipAktif.filter((p) => !setPunya.has(p.id));
 
-    if (belumPunyaPredikat.length > 0 && !lanjutkanTanpaLengkap) {
+    // Gerbang ini HANYA menahan Tukin. Uang makan & lembur tidak memakai
+    // predikat, jadi tidak pernah ditahan olehnya.
+    const pesanPredikatKurang = () => {
       const contoh = belumPunyaPredikat.slice(0, 5).map((p) => p.nama).join(", ");
+      return (
+        `${belumPunyaPredikat.length} pegawai aktif belum punya predikat kinerja periode ${periodeBulan}/${periodeTahun}` +
+        ` (mis. ${contoh}${belumPunyaPredikat.length > 5 ? ", dst" : ""}).` +
+        " Biasanya file dari salah satu unit penilai belum diupload."
+      );
+    };
+    const tukinDitahanPredikat = mintaTukin && belumPunyaPredikat.length > 0 && !lanjutkanTanpaLengkap;
+    if (tukinDitahanPredikat && !mintaUangMakan) {
       return {
         error:
-          `${belumPunyaPredikat.length} pegawai aktif belum punya predikat kinerja periode ${periodeBulan}/${periodeTahun}` +
-          ` (mis. ${contoh}${belumPunyaPredikat.length > 5 ? ", dst" : ""}).` +
-          " Biasanya file dari salah satu unit penilai belum diupload." +
+          pesanPredikatKurang() +
           " Upload dulu lewat menu Predikat Kinerja, atau centang persetujuan di bawah kalau memang mau dihitung tanpa mereka.",
       };
     }
+    // Diminta keduanya tapi predikat belum lengkap tanpa persetujuan: Tukin
+    // TIDAK dihitung sama sekali (Tukin parsial tetap butuh persetujuan
+    // eksplisit), uang makan & lembur jalan terus.
+    const jalankanTukin = mintaTukin && !tukinDitahanPredikat;
 
     // ========================================================================
     // GERBANG "SUDAH APPROVED" DICABUT (2026-09-02) bersama approval
@@ -195,6 +240,9 @@ export async function kalkulasiMassalTukinUangMakanAction(
     // atas. Bedanya penting - kunci itu MENOLAK seluruh kalkulasi ulang
     // dengan alasan yang terbaca, bukan melewati sebagian baris diam-diam.
     let dihitung = 0;
+    let dihitungTukin = 0;
+    let dihitungUangMakan = 0;
+    let dihitungLembur = 0;
     const detailDilewati: string[] = [];
     let dilewatiPredikat = 0;
     const detailSebagian: string[] = [];
@@ -213,6 +261,33 @@ export async function kalkulasiMassalTukinUangMakanAction(
     const skPerPegawai = new Map<string, typeof skHukdis>();
     for (const sk of skHukdis) skPerPegawai.set(sk.pegawaiId, [...(skPerPegawai.get(sk.pegawaiId) ?? []), sk]);
 
+    // PRESENSI SEKALIGUS untuk seluruh unit (dulu 1-2 query PER PEGAWAI di
+    // dalam loop - ~600 query berurutan untuk unit 300 orang). Rekap periode
+    // dulu; presensi harian hanya untuk yang tidak punya rekap, sama dengan
+    // aturan "rekap diutamakan" di loop.
+    const idPegawai = pegawaiList.map((p) => p.id);
+    const semuaRekap = await prisma.rekapPresensiPeriode.findMany({
+      where: { pegawaiId: { in: idPegawai }, periodeBulan, periodeTahun },
+    });
+    const rekapPerPegawai = new Map(semuaRekap.map((r) => [r.pegawaiId, r]));
+    const idTanpaRekap = idPegawai.filter((id) => !rekapPerPegawai.has(id));
+    const semuaHarian = idTanpaRekap.length
+      ? await prisma.presensiHarian.findMany({
+          where: {
+            pegawaiId: { in: idTanpaRekap },
+            tanggal: { gte: new Date(periodeTahun, periodeBulan - 1, 1), lt: new Date(periodeTahun, periodeBulan, 1) },
+          },
+        })
+      : [];
+    const harianPerPegawai = new Map<string, typeof semuaHarian>();
+    for (const h of semuaHarian) harianPerPegawai.set(h.pegawaiId, [...(harianPerPegawai.get(h.pegawaiId) ?? []), h]);
+
+    // Semua tulisan dikumpulkan lalu dijalankan dalam SATU transaksi sesudah
+    // loop: (1) tidak ada lagi ratusan round-trip berurutan, (2) kalau satu
+    // gagal, TIDAK ADA yang tersimpan - dulu kegagalan di tengah meninggalkan
+    // unit setengah terhitung.
+    const tulisan: Prisma.PrismaPromise<unknown>[] = [];
+
     for (const pegawai of pegawaiList) {
       // Kelas EFEKTIF, bukan kelas di data kepegawaian - pegawai yang sedang
       // menjalani penurunan jabatan dibayar dengan tarif kelas yang turun.
@@ -222,16 +297,39 @@ export async function kalkulasiMassalTukinUangMakanAction(
         periodeBulan,
         periodeTahun
       );
+      // Kelas jabatan, tarif, dan predikat HANYA dibutuhkan Tukin. Kalau salah
+      // satunya kurang, Tukin pegawai ini dilewati - uang makan & lembur
+      // (tarif dari golongan, SBM) tetap dihitung bila diminta.
+      let alasanTukin: string | null = null;
+      let tanpaPredikat = false;
+      const tukinPokokKelasJabatan = efektif.kelas ? TUKIN_POKOK_PER_KELAS_JABATAN[efektif.kelas] : undefined;
       if (!efektif.kelas) {
-        detailDilewati.push(`${pegawai.nama}: kelas jabatan tidak diketahui.`);
-        continue;
+        alasanTukin = "kelas jabatan tidak diketahui";
+      } else if (tukinPokokKelasJabatan === undefined) {
+        alasanTukin = `tarif tukin pokok kelas jabatan ${efektif.kelas} belum dikonfigurasi`;
       }
-      const tukinPokokKelasJabatan = TUKIN_POKOK_PER_KELAS_JABATAN[efektif.kelas];
-      if (tukinPokokKelasJabatan === undefined) {
-        detailDilewati.push(`${pegawai.nama}: tarif tukin pokok kelas jabatan ${efektif.kelas} belum dikonfigurasi.`);
-        continue;
+      const predikat = jalankanTukin && !alasanTukin ? (predikatPerPegawai.get(pegawai.id) ?? null) : null;
+      if (jalankanTukin && !alasanTukin && !predikat) {
+        alasanTukin = "predikat kinerja belum ada";
+        tanpaPredikat = true;
       }
-      if (efektif.sk) {
+      const tukinJalan = jalankanTukin && !alasanTukin;
+
+      if (mintaTukin && alasanTukin && !tanpaPredikat) {
+        if (mintaUangMakan) {
+          detailSebagian.push(`${pegawai.nama}: Tukin dilewati - ${alasanTukin}. Uang makan/lembur tetap dihitung.`);
+        } else {
+          detailDilewati.push(`${pegawai.nama}: ${alasanTukin}.`);
+        }
+      }
+      if (tanpaPredikat) {
+        // TIDAK masuk detailDilewati - lihat catatannya di tipe `ringkasan`.
+        dilewatiPredikat++;
+      }
+      // Tidak ada yang perlu dihitung untuk pegawai ini.
+      if (!tukinJalan && !mintaUangMakan) continue;
+
+      if (tukinJalan && efektif.sk) {
         // Perubahan tarif karena hukuman TIDAK boleh terjadi diam-diam -
         // dilaporkan ke layar bersama hasil kalkulasi.
         detailSebagian.push(
@@ -241,15 +339,6 @@ export async function kalkulasiMassalTukinUangMakanAction(
         );
       }
 
-      const predikat = await prisma.predikatKinerja.findUnique({
-        where: { pegawaiId_periodeBulan_periodeTahun: { pegawaiId: pegawai.id, periodeBulan, periodeTahun } },
-      });
-      if (!predikat) {
-        // TIDAK masuk detailDilewati - lihat catatannya di tipe `ringkasan`.
-        dilewatiPredikat++;
-        continue;
-      }
-
       // Dua sumber presensi (lihat model RekapPresensiPeriode di
       // schema.prisma): RekapPresensiPeriode DIUTAMAKAN, kalau tidak ada baru
       // dihitung dari PresensiHarian. Sinkronisasi e-Presensi mengisi KEDUANYA,
@@ -257,14 +346,8 @@ export async function kalkulasiMassalTukinUangMakanAction(
       // TODO(confirm): belum ada aturan mana yang menang kalau rekap hasil
       // upload manual dan hasil sinkronisasi sama-sama ada untuk periode yang
       // sama - sekarang yang tersimpan terakhir yang dipakai.
-      const rekapManual = await prisma.rekapPresensiPeriode.findUnique({
-        where: { pegawaiId_periodeBulan_periodeTahun: { pegawaiId: pegawai.id, periodeBulan, periodeTahun } },
-      });
-      const presensi = rekapManual
-        ? []
-        : await prisma.presensiHarian.findMany({
-            where: { pegawaiId: pegawai.id, tanggal: { gte: new Date(periodeTahun, periodeBulan - 1, 1), lt: new Date(periodeTahun, periodeBulan, 1) } },
-          });
+      const rekapManual = rekapPerPegawai.get(pegawai.id) ?? null;
+      const presensi = rekapManual ? [] : (harianPerPegawai.get(pegawai.id) ?? []);
       if (!rekapManual && presensi.length === 0) {
         detailDilewati.push(`${pegawai.nama}: data presensi periode ini belum tersedia.`);
         continue;
@@ -345,6 +428,8 @@ export async function kalkulasiMassalTukinUangMakanAction(
         totalJamLembur: 0,
       };
 
+      let tukinTersimpan = false;
+      if (tukinJalan && predikat && efektif.kelas && tukinPokokKelasJabatan !== undefined) {
       const hasilTukin = hitungTukin({
         pegawaiId: pegawai.nip,
         periodeBulan,
@@ -370,7 +455,7 @@ export async function kalkulasiMassalTukinUangMakanAction(
         );
       }
 
-      await prisma.tukinCalculation.upsert({
+      tulisan.push(prisma.tukinCalculation.upsert({
         where: { pegawaiId_periodeBulan_periodeTahun: { pegawaiId: pegawai.id, periodeBulan, periodeTahun } },
         create: {
           pegawaiId: pegawai.id,
@@ -396,7 +481,15 @@ export async function kalkulasiMassalTukinUangMakanAction(
           approvedBy: null,
           catatanAnomali: validasiTukinHasil.anomali.length ? validasiTukinHasil.anomali.join("; ") : null,
         },
-      });
+      }));
+      tukinTersimpan = true;
+      dihitungTukin++;
+      }
+
+      if (!mintaUangMakan) {
+        if (tukinTersimpan) dihitung++;
+        continue;
+      }
 
       // Tarif uang makan mengikuti GOLONGAN pegawai (SBM 2026 item 22.1),
       // bukan satu angka untuk semua orang seperti sebelumnya.
@@ -406,15 +499,16 @@ export async function kalkulasiMassalTukinUangMakanAction(
       // tidak dikenal SBM, dan dipetakan lewat PADANAN_GOLONGAN_PPPK.
       const gol = kurungTarifSbm(pegawai.golongan);
       if (!gol) {
-        // BUKAN "dilewati": Tukin-nya SUDAH tersimpan di atas. Tukin memakai
-        // KELAS JABATAN, bukan golongan - golongan cuma dipakai tarif SBM
-        // uang makan/lembur. Dulu kasus ini masuk detailDilewati dan bikin
-        // laporannya menyesatkan: pegawai PPPK dilaporkan "dilewati" padahal
-        // Tukin-nya terhitung penuh, dan jumlah di pesan sukses jadi kurang.
-        detailSebagian.push(
-          `${pegawai.nama}: Tukin terhitung, TAPI uang makan/lembur dilewati - golongan "${pegawai.golongan ?? "(kosong)"}" tidak dikenali, bukan format PNS ("III/d") maupun jenjang PPPK ("IX"). Perbaiki golongannya di SIAP.`
-        );
-        dihitung++;
+        // Tukin memakai KELAS JABATAN, bukan golongan - golongan cuma dipakai
+        // tarif SBM uang makan/lembur. Kalau Tukin-nya tersimpan, ini
+        // "sebagian", bukan "dilewati".
+        const sebab = `golongan "${pegawai.golongan ?? "(kosong)"}" tidak dikenali, bukan format PNS ("III/d") maupun jenjang PPPK ("IX"). Perbaiki golongannya di SIAP`;
+        if (tukinTersimpan) {
+          detailSebagian.push(`${pegawai.nama}: Tukin terhitung, TAPI uang makan/lembur dilewati - ${sebab}.`);
+          dihitung++;
+        } else {
+          detailDilewati.push(`${pegawai.nama}: uang makan/lembur dilewati - ${sebab}.`);
+        }
         continue;
       }
       const tarifUangMakan = TARIF_UANG_MAKAN_PER_HARI[gol];
@@ -430,7 +524,7 @@ export async function kalkulasiMassalTukinUangMakanAction(
       });
       const validasiUmHasil = validasiUangMakan(hasilUm);
 
-      await prisma.uangMakan.upsert({
+      tulisan.push(prisma.uangMakan.upsert({
         where: { pegawaiId_periodeBulan_periodeTahun: { pegawaiId: pegawai.id, periodeBulan, periodeTahun } },
         create: {
           pegawaiId: pegawai.id,
@@ -456,7 +550,8 @@ export async function kalkulasiMassalTukinUangMakanAction(
           approvedBy: null,
           catatanAnomali: validasiUmHasil.anomali.length ? validasiUmHasil.anomali.join("; ") : null,
         },
-      });
+      }));
+      dihitungUangMakan++;
 
       // --- Uang Lembur (SBM 2026 item 23.1 + 23.2) ---
       // Cuma dihitung kalau rekap presensinya memang memuat jam lembur -
@@ -497,21 +592,24 @@ export async function kalkulasiMassalTukinUangMakanAction(
           status: "DRAFT",
           catatanAnomali: validasiLemburHasil.anomali.length ? validasiLemburHasil.anomali.join("; ") : null,
         };
-        await prisma.uangLembur.upsert({
+        tulisan.push(prisma.uangLembur.upsert({
           where: { pegawaiId_periodeBulan_periodeTahun: { pegawaiId: pegawai.id, periodeBulan, periodeTahun } },
           create: { pegawaiId: pegawai.id, periodeBulan, periodeTahun, ...isiLembur },
           update: { ...isiLembur, calculatedAt: new Date(), approvedAt: null, approvedBy: null },
-        });
+        }));
+        dihitungLembur++;
       }
 
       dihitung++;
     }
 
+    if (tulisan.length > 0) await prisma.$transaction(tulisan);
+
     // Keputusan "hitung walau datanya belum lengkap" DICATAT, bukan cuma
     // dikonfirmasi lalu hilang. Kalau nanti ada pegawai yang protes tukinnya
     // tidak keluar, jejak siapa yang memutuskan dan berapa orang yang
     // terdampak ada di sini.
-    if (belumPunyaPredikat.length > 0 && lanjutkanTanpaLengkap) {
+    if (jalankanTukin && belumPunyaPredikat.length > 0 && lanjutkanTanpaLengkap) {
       await prisma.auditTrail.create({
         data: {
           entitas: "tukin_calculation",
@@ -523,7 +621,7 @@ export async function kalkulasiMassalTukinUangMakanAction(
             sumber: "Kalkulasi massal dijalankan tanpa predikat kinerja lengkap",
             satuanKerja,
             periode: `${periodeBulan}/${periodeTahun}`,
-            dihitung,
+            dihitung: dihitungTukin,
             tanpaPredikat: belumPunyaPredikat.length,
             nipTanpaPredikat: belumPunyaPredikat.slice(0, 50).map((p) => p.nip),
           },
@@ -533,14 +631,25 @@ export async function kalkulasiMassalTukinUangMakanAction(
 
     revalidatePath("/kasubag/kalkulasi");
 
+    const bagian: string[] = [];
+    if (mintaTukin) bagian.push(`Tukin ${dihitungTukin} pegawai`);
+    if (mintaUangMakan) bagian.push(`Uang Makan ${dihitungUangMakan} pegawai`, `Uang Lembur ${dihitungLembur} pegawai`);
+    const peringatanTukin =
+      mintaTukin && !jalankanTukin
+        ? pesanPredikatKurang() +
+          " Tukin BELUM dihitung - upload predikatnya lewat menu Predikat Kinerja, lalu tekan Hitung Tukin."
+        : undefined;
+    const tidakAdaYangBerubah = dihitungTukin + dihitungUangMakan + dihitungLembur === 0;
+
     return {
-      success:
-        `Tukin terhitung untuk ${dihitung} pegawai` +
-        (detailSebagian.length > 0
-          ? ` (${detailSebagian.length} di antaranya tanpa uang makan/lembur).`
-          : ", lengkap dengan uang makan/lembur."),
+      ...(tidakAdaYangBerubah
+        ? { peringatan: [`Tidak ada angka yang tersimpan: ${bagian.join(", ")}.`, peringatanTukin].filter(Boolean).join(" ") }
+        : { success: `Terhitung: ${bagian.join(", ")}.`, peringatan: peringatanTukin }),
       ringkasan: {
         dihitung,
+        dihitungTukin,
+        dihitungUangMakan,
+        dihitungLembur,
         // TOTAL yang dilewati, termasuk yang karena predikat - angka ini tetap
         // utuh supaya pemakai lain (dan audit) tidak kehilangan hitungannya
         // hanya karena tampilannya dipecah dua.
@@ -620,7 +729,11 @@ export async function koreksiUangLemburAction(
     // dan koreksi harian. Dicek di server, bukan hanya menyembunyikan tombol.
     if (
       pegawai.satuanKerja &&
-      (await rekapUnitTerkunciUntukTanggal(pegawai.satuanKerja, new Date(Date.UTC(periodeTahun, periodeBulan - 1, 1))))
+      (await rekapUnitTerkunciUntukTanggal(
+        pegawai.satuanKerja,
+        new Date(Date.UTC(periodeTahun, periodeBulan - 1, 1)),
+        "UANG_MAKAN"
+      ))
     ) {
       return { error: "Periode ini sudah dikirim ke PPABP dan terkunci. Uang Lembur tidak dapat dikoreksi." };
     }

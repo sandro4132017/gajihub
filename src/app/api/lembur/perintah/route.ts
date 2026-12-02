@@ -9,7 +9,8 @@ import {
   type AnggotaPerintahInput,
 } from "@/business-logic/perintahLembur";
 import { namaCetakPegawai } from "@/business-logic/namaPegawai";
-import { SATKER_DUMMY, SUMBER_DUMMY } from "@/lib/dataUji";
+import { periksaAnggotaPerintah } from "@/lib/lembur/periksaAnggotaPerintah";
+import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "@/lib/kunciKirimDb";
 import { pesanGalatUntukLayar } from "@/lib/koneksi/galatSumber";
 import { tandatanganiDokumen } from "@/lib/tte/tandatanganiDokumen";
 import { NIK_DEMO_BSRE } from "@/lib/tte/simulasiTte";
@@ -177,38 +178,37 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- Anggota: diambil ulang dari DB, diperiksa PER BARIS ----
+    // Aturan bersama dengan jalur ubah - lihat lib/lembur/periksaAnggotaPerintah.ts.
     const ids = m.anggota.map((a) => a.pegawaiId);
-    const baris = await prisma.pegawai.findMany({
-      where: { id: { in: ids } },
-      select: {
-        id: true,
-        nip: true,
-        nama: true,
-        jabatan: true,
-        satuanKerja: true,
-        statusPegawai: true,
-        sourceSystem: true,
-      },
-    });
-    const peta = new Map(baris.map((p) => [p.id, p]));
-    const bukanAnggota = ids.some((id) => {
-      const p = peta.get(id);
-      if (!p) return true;
-      if (p.id === kepala.id) return true; // tanpa diri sendiri
-      if (p.statusPegawai !== "AKTIF") return true;
-      if (p.sourceSystem === SUMBER_DUMMY && satkerKepala !== SATKER_DUMMY) return true;
-      return !canBuatPerintahLembur(authUser, satkerKepala, p.satuanKerja, m.tanggal);
-    });
+    const petaSah = await periksaAnggotaPerintah(
+      prisma,
+      ids,
+      { authUser, pegawaiId: kepala.id, satuanKerja: satkerKepala },
+      m.tanggal
+    );
     // Tanpa menyebut nama/penyebab: id asing tidak boleh dipakai untuk menebak data pegawai lain.
-    if (bukanAnggota) {
+    if (!petaSah) {
       return galat("Ada anggota yang bukan anggota tim Anda atau sudah tidak aktif. Muat ulang halaman lalu pilih ulang.", 403);
     }
+
+    const peta = petaSah;
 
     // ---- Batas kirim 15.00 WIB, SEBELUM BSrE ----
     const batas = batasKirimPerintah(m.tanggal, new Date());
     if (!batas.boleh) return galat(batas.alasan ?? "Batas waktu kirim perintah sudah lewat.", 422);
 
     const [tahun, bulan] = m.tanggal.split("-").map(Number);
+
+    // ---- Kunci rekap: periode yang sudah dikirim ke PPABP (komponen mana
+    // pun) tidak menerima perintah baru - sama dengan gerbang tarik presensi.
+    // Keputusan user 2026-12-01.
+    const terkunci = await satkerPeriodeTerkunci(prisma, [{ bulan, tahun }], "APA_PUN");
+    if (terkunci.has(kunciSatkerPeriode(satkerKepala, bulan, tahun))) {
+      return galat(
+        "Rekap unit periode ini sudah dikirim ke PPABP dan terkunci, jadi perintah lembur baru tidak bisa dibuat. Minta PPABP mengembalikan rekapnya dulu.",
+        409,
+      );
+    }
     const nomorSurat = generateNomorSuratTugasLemburDefault(bulan, tahun);
     const uraian = m.uraianTugas.trim();
     const peserta = (penugasan: AnggotaPerintahInput[]): PesertaSuratTugasLembur[] =>

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { palsu, sesi } = vi.hoisted(() => ({
   palsu: {
     pegawai: { findUnique: vi.fn() },
-    pengirimanUnit: { findUnique: vi.fn() },
+    pengirimanUnit: { findMany: vi.fn() },
   },
   sesi: { akun: vi.fn() },
 }));
@@ -70,32 +70,33 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-09-15T03:00:00Z"));
   sesi.akun.mockResolvedValue({ nip: NIP_UJI, role: "PEGAWAI", satuanKerja: "Satker Uji A" });
   palsu.pegawai.findUnique.mockReset();
-  palsu.pengirimanUnit.findUnique.mockReset();
+  palsu.pengirimanUnit.findMany.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
 describe("slip gaji - finalitas", () => {
   it("rekap unit TERKIRIM: tanpa peringatan masih bisa berubah", async () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
-    palsu.pengirimanUnit.findUnique.mockResolvedValue({ status: "TERKIRIM", dikirimPada: new Date(), alasanKembali: null });
+    palsu.pengirimanUnit.findMany.mockResolvedValue(
+      (["TUKIN", "UANG_MAKAN"] as const).map((komponen) => ({ komponen, status: "TERKIRIM", dikirimPada: new Date(), alasanKembali: null })),
+    );
     const html = await render("8", "2026");
     expect(html).not.toContain("masih bisa berubah");
   });
 
   it("belum ada baris pengiriman: peringatan belum dikirim", async () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
-    palsu.pengirimanUnit.findUnique.mockResolvedValue(null);
+    palsu.pengirimanUnit.findMany.mockResolvedValue([]);
     const html = await render("8", "2026");
     expect(html).toContain("belum dikirim ke PPABP");
   });
 
   it("DIKEMBALIKAN: peringatan dikembalikan, alasan tidak tampil", async () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
-    palsu.pengirimanUnit.findUnique.mockResolvedValue({
-      status: "DIKEMBALIKAN",
-      dikirimPada: new Date(),
-      alasanKembali: "ALASAN-INTERNAL-UJI",
-    });
+    palsu.pengirimanUnit.findMany.mockResolvedValue([
+      { komponen: "TUKIN", status: "DIKEMBALIKAN", dikirimPada: new Date(), alasanKembali: "ALASAN-INTERNAL-UJI" },
+      { komponen: "UANG_MAKAN", status: "TERKIRIM", dikirimPada: new Date(), alasanKembali: null },
+    ]);
     const html = await render("8", "2026");
     expect(html).toContain("dikembalikan");
     expect(html).not.toContain("ALASAN-INTERNAL-UJI");
@@ -105,16 +106,27 @@ describe("slip gaji - finalitas", () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true }));
     const html = await render("8", "2026");
     expect(html).not.toContain("masih bisa berubah");
-    expect(palsu.pengirimanUnit.findUnique).not.toHaveBeenCalled();
+    expect(palsu.pengirimanUnit.findMany).not.toHaveBeenCalled();
   });
 
-  it("findUnique dipanggil sekali dengan kunci komposit satker-periode", async () => {
+  it("baru Uang Makan yang terkirim: slip belum final (semua komponen wajib terkirim)", async () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
-    palsu.pengirimanUnit.findUnique.mockResolvedValue(null);
+    palsu.pengirimanUnit.findMany.mockResolvedValue([
+      { komponen: "UANG_MAKAN", status: "TERKIRIM", dikirimPada: new Date(), alasanKembali: null },
+    ]);
+    const html = await render("8", "2026");
+    expect(html).toContain("belum dikirim ke PPABP");
+  });
+
+  it("findMany dipanggil sekali dengan satker-periode (semua komponen)", async () => {
+    palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
+    palsu.pengirimanUnit.findMany.mockResolvedValue([]);
     await render("8", "2026");
-    expect(palsu.pengirimanUnit.findUnique).toHaveBeenCalledTimes(1);
-    expect(palsu.pengirimanUnit.findUnique.mock.calls[0][0].where).toEqual({
-      satuanKerja_periodeBulan_periodeTahun: { satuanKerja: "Satker Uji A", periodeBulan: 8, periodeTahun: 2026 },
+    expect(palsu.pengirimanUnit.findMany).toHaveBeenCalledTimes(1);
+    expect(palsu.pengirimanUnit.findMany.mock.calls[0][0].where).toEqual({
+      satuanKerja: "Satker Uji A",
+      periodeBulan: 8,
+      periodeTahun: 2026,
     });
   });
 });
@@ -122,7 +134,7 @@ describe("slip gaji - finalitas", () => {
 describe("slip gaji - susunan dan HP", () => {
   it("urutan dokumen tetap", async () => {
     palsu.pegawai.findUnique.mockResolvedValue(pegawaiUji({ gaji: true, tukin: true }));
-    palsu.pengirimanUnit.findUnique.mockResolvedValue(null);
+    palsu.pengirimanUnit.findMany.mockResolvedValue([]);
     const html = await render("8", "2026");
     const urut = ["Gaji Pokok", "Jumlah Penghasilan", "Potongan", "Total Penghasilan", "Petugas Pengelola"].map((t) =>
       html.indexOf(t),

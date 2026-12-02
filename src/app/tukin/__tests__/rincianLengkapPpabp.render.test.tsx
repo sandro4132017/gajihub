@@ -62,6 +62,21 @@ function kalk(id: string, nama: string, satuanKerja: string) {
 }
 
 beforeEach(() => {
+  // Daftar satuan kerja & daftar periode kini memakai GROUP BY (lihat
+  // src/lib/daftarSatuanKerja.ts, periodeDefault.ts); mock-nya meneruskan ke
+  // findMany({ distinct }) palsu yang sudah ada, jadi isi data uji tidak berubah.
+  (palsu.pegawai as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.pegawai.findMany({ ...arg, distinct: arg.by } as never)
+  );
+  (palsu.tukinCalculation as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.tukinCalculation.findMany({ ...arg, distinct: arg.by } as never)
+  );
+  (palsu.rekapPresensiPeriode as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.rekapPresensiPeriode.findMany({ ...arg, distinct: arg.by } as never)
+  );
+  (palsu.predikatKinerja as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.predikatKinerja.findMany({ ...arg, distinct: arg.by } as never)
+  );
   vi.clearAllMocks();
   palsu.pegawai.findMany.mockResolvedValue([{ satuanKerja: SATKER }]);
   palsu.pegawai.count.mockResolvedValue(2);

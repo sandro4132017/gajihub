@@ -69,15 +69,11 @@ export interface KoreksiTersimpan {
   id: string;
   jamMasuk: string | null;
   jamKeluar: string | null;
-  /** null = pakai hitungan mesin. 0 SAH: "diperiksa, memang bukan lembur". */
   jamLembur: number | null;
   alasan: string;
   olehNama: string;
-  /** Ada bukti absen masuk tersimpan. */
   buktiMasuk: boolean;
-  /** Ada bukti absen pulang tersimpan. */
   buktiKeluar: boolean;
-  /** Tautan ke berkas yang tersimpan (masuk/pulang/lembur) - hanya yang ada. */
   tautanBukti: TautanBukti[];
 }
 
@@ -104,19 +100,12 @@ export function KoreksiJamForm({
 }: {
   nip: string;
   tanggalIso: string;
-  /** Mis. "05/10 Senin" - kepala dialog. */
   tanggalLabel: string;
   namaPegawai: string;
-  /** Status kehadiran hari itu, mis. "WFO". */
   statusLabel: string;
   jamMasukAsli: string;
   jamKeluarAsli: string;
-  /** Tidak dipakai lagi sejak kolom lembur dicabut dari form (2026-11-11). */
   jamLemburMesin?: number;
-  /**
-   * Potongan hari ini SAAT INI, sebagai pecahan (0,0125 = 1,25%). Hanya
-   * ditampilkan; angka sesudah koreksi sengaja TIDAK dihitung di sini.
-   */
   potonganHariIniPersen: number | null;
   koreksi: KoreksiTersimpan | null;
 }) {
@@ -124,8 +113,6 @@ export function KoreksiJamForm({
   const [hapusState, hapusAction, hapusPending] = useActionState(hapusKoreksiJamAction, AWAL);
   const formRef = useRef<HTMLFormElement>(null);
   const [buka, setBuka] = useState(false);
-  // Tombol "Ubah koreksi" di kotak keterangan jam (SelJamKoreksi) membuka
-  // form tanggal yang sama lewat event, tanpa mengangkat state ke halaman.
   useEffect(() => {
     const onBuka = (e: Event) => {
       if ((e as CustomEvent<string>).detail === tanggalIso) setBuka(true);
@@ -137,12 +124,7 @@ export function KoreksiJamForm({
   const [langkah, setLangkah] = useState<"isi" | "konfirmasi">("isi");
   const [ringkasan, setRingkasan] = useState<Ringkasan | null>(null);
   const [dicentang, setDicentang] = useState(false);
-  // Dasar koreksi diisi di langkah konfirmasi (tampilan isian dibuat bersih,
-  // desain user 2026-11-16). Disimpan di state supaya tidak hilang saat
-  // bolak-balik langkah.
   const [alasan, setAlasan] = useState(koreksi?.alasan ?? "");
-  // Hasil aksi yang sudah dilihat & ditutup tidak boleh muncul lagi saat dialog
-  // dibuka ulang - state useActionState bertahan selama komponen hidup.
   const [stateDitutup, setStateDitutup] = useState<KoreksiJamFormState | null>(null);
   const [hapusStateDitutup, setHapusStateDitutup] = useState<KoreksiJamFormState | null>(null);
   const hasil = state === stateDitutup ? AWAL : state;
@@ -171,7 +153,6 @@ export function KoreksiJamForm({
     setLangkah("konfirmasi");
   }
 
-  // Bukti wajib per sisi, aturan yang sama dengan server (butuhBukti).
   const wajib = ringkasan
     ? butuhBukti(
         { jamMasuk: ringkasan.jamMasuk || null, jamKeluar: ringkasan.jamKeluar || null },
@@ -190,7 +171,6 @@ export function KoreksiJamForm({
 
   const sukses = !!hasil.sukses;
 
-  // Escape menutup dialog (kecuali selagi menyimpan); latar tidak bergulir.
   useEffect(() => {
     if (!buka) return;
     const onTombol = (e: KeyboardEvent) => {
@@ -203,7 +183,6 @@ export function KoreksiJamForm({
       document.removeEventListener("keydown", onTombol);
       document.body.style.overflow = gulungAsli;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buka, pending]);
 
   const buktiMasukTersimpan = koreksi?.tautanBukti.find((t) => t.sisi === "masuk") ?? null;
@@ -211,10 +190,6 @@ export function KoreksiJamForm({
 
   return (
     <div>
-      {/* Di sel cukup satu pembuka: chip "Dikoreksi" bila sudah dikoreksi,
-          tautan "Koreksi jam" bila belum. Rincian (jam awal/koreksi,
-          pengoreksi, bukti) ada di kotak keterangan saat jamnya disorot dan
-          di dialog ini. */}
       {koreksi ? (
         <button
           type="button"
@@ -231,10 +206,6 @@ export function KoreksiJamForm({
         </button>
       )}
 
-      {/* Dialog dirender DI DALAM <form> (tanpa portal) supaya tombol submit
-          di kakinya mengirim form ini. text-left & font-sans: tanpa portal,
-          dialog mewarisi perataan tengah & font dari sel tabel. Tampilan
-          mengikuti desain user 2026-11-16. */}
       <form ref={formRef} action={formAction} autoComplete="off" className="text-left font-sans">
         {buka && (
           <div
@@ -367,9 +338,6 @@ export function KoreksiJamForm({
                             <span className="text-xs font-semibold text-ink-2">
                               {k.label} <span className="font-normal text-muted">(Asli: {k.asli})</span>
                             </span>
-                            {/* Teks HH:MM, bukan type="time": input waktu bawaan browser
-                                ikut locale OS dan bisa tampil "07:30 AM". Server menerima
-                                format yang sama (HH:MM, 24 jam). */}
                             <span className="relative mt-1 block">
                               <input
                                 type="text"
@@ -533,7 +501,6 @@ export function KoreksiJamForm({
         )}
       </form>
 
-      {/* Hapus lewat konfirmasi - formnya terpisah dari form koreksi. */}
       {koreksi && (
         <form action={hapusAction}>
           <input type="hidden" name="id" value={koreksi.id} />

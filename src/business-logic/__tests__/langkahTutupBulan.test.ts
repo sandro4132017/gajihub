@@ -138,13 +138,14 @@ describe("daftarLangkahTutupBulan", () => {
     expect(d[4].angka).toBeNull();
   });
 
-  it("HITUNG terkunci selama presensi atau predikat kurang", () => {
+  it("HITUNG terkunci hanya oleh presensi; predikat kurang cuma catatan (uang makan tidak menunggu predikat)", () => {
     const a = daftarLangkahTutupBulan({ ...siap, jumlahPresensi: 9, jumlahTukin: 0, tabelDiverifikasi: [] });
     expect(a[2].status).toBe("TERKUNCI");
     expect(a[2].alasan).toContain("presensi");
     const b = daftarLangkahTutupBulan({ ...siap, jumlahPredikat: 9, jumlahTukin: 0, tabelDiverifikasi: [] });
-    expect(b[2].status).toBe("TERKUNCI");
-    expect(b[2].alasan).toContain("predikat kinerja");
+    expect(b[2].status).toBe("BISA_DIKERJAKAN");
+    expect(b[2].alasan).toBeUndefined();
+    expect(b[2].catatan?.some((c) => c.includes("menunggu predikat kinerja"))).toBe(true);
     expect(b[0].status).toBe("SELESAI");
     expect(b[1].status).toBe("AKTIF");
   });

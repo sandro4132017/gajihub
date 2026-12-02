@@ -16,6 +16,7 @@
 //   3. satuanKerja dibaca dari database (bukan dari cookie yang bisa basi).
 // Ini menutup celah "role/satuanKerja basi di cookie" untuk SEMUA halaman
 // sekaligus - sebelumnya cuma Server Action penting yang fetch ulang User.
+import { cache } from "react";
 import { cookies } from "next/headers";
 import type { Role, User } from "@prisma/client";
 import { prisma } from "../lib/prisma";
@@ -58,7 +59,21 @@ const PENGUJI_DIMATIKAN = Symbol("penguji-dimatikan");
  * layout bisa mengirim pengunjung ke /login dengan pesan yang tepat.
  * Satu query; versi sesi (`sesiVersi`) dibandingkan dengan `payload.v`.
  */
-export async function periksaSesiRinci(): Promise<HasilSesi> {
+/**
+ * Di-`cache()` per RENDER: root layout dan halaman sama-sama memeriksa sesi,
+ * dan tanpa ini satu navigasi menjalankan verifikasi token + query User dua
+ * kali untuk hasil yang identik. Cache React hanya hidup selama satu request -
+ * pencabutan sesi (logout, Admin memutus sesi) tetap berlaku di request
+ * berikutnya. Jangan diganti `unstable_cache` (lintas request).
+ *
+ * KONSEKUENSI: jangan memanggil fungsi ini SESUDAH mengubah sesi/akun di
+ * Server Action yang sama lalu merender ulang (revalidatePath) - hasilnya
+ * bisa yang lama. Untuk keputusan otorisasi di action pakai ambilUserSesi()
+ * (tidak di-cache).
+ */
+export const periksaSesiRinci = cache(periksaSesiRinciLangsung);
+
+async function periksaSesiRinciLangsung(): Promise<HasilSesi> {
   const payload = await bacaCookieSesi();
   if (!payload) return { ok: false, alasan: "tidak-ada" };
   // Cookie sah tetapi akun penguji sudah dimatikan: dicabut, cookie harus dibuang.

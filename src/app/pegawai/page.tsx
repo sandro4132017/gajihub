@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
@@ -113,9 +114,10 @@ export default async function DataPegawaiPage({
   }
 
   const [satuanKerjaRows, golonganRows, statusRows] = await Promise.all([
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
-    prisma.pegawai.findMany({ distinct: ["golongan"], select: { golongan: true }, orderBy: { golongan: "asc" } }),
-    prisma.pegawai.findMany({ distinct: ["statusPegawai"], select: { statusPegawai: true } }),
+    daftarSatuanKerja(),
+    // GROUP BY di database - `distinct` Prisma 5 menarik semua ~5.000 baris.
+    prisma.pegawai.groupBy({ by: ["golongan"], orderBy: { golongan: "asc" } }),
+    prisma.pegawai.groupBy({ by: ["statusPegawai"] }),
   ]);
   const satuanKerjaList = satuanKerjaRows.map((r) => r.satuanKerja);
   const golonganList = golonganRows.map((r) => r.golongan).filter((g): g is string => Boolean(g));

@@ -423,7 +423,7 @@ export function PanelTteSptjmPpk({
                   type="button"
                   onClick={() => setViewerTerbuka(false)}
                   aria-label="Tutup penampil PDF"
-                  className="rounded-lg p-1.5 text-muted transition hover:bg-line/50 hover:text-ink"
+                  className="tutup-putar rounded-lg p-1.5 text-muted transition hover:bg-line/50 hover:text-ink"
                 >
                   <FiX className="size-5" />
                 </button>

@@ -10,10 +10,13 @@ const m = vi.hoisted(() => ({
   getSession: vi.fn(),
   ambilUser: vi.fn(),
   findMany: vi.fn(),
+  kirimFind: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("../../../../lib/prisma", () => ({ prisma: { pegawai: { findMany: m.findMany } } }));
+vi.mock("../../../../lib/prisma", () => ({
+  prisma: { pegawai: { findMany: m.findMany }, pengirimanUnit: { findMany: m.kirimFind } },
+}));
 vi.mock("../../../../auth/getSessionAccount", () => ({
   getSessionAccount: m.getSession,
   ambilUserSesi: m.ambilUser,
@@ -48,6 +51,8 @@ beforeEach(() => {
     aktif: true,
   });
   m.findMany.mockResolvedValue([]);
+  m.kirimFind.mockResolvedValue([]);
+  m.simpan.mockResolvedValue({ tersimpan: 0, gagal: [] });
   spy = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("EPRESENSI_HOST", HOST_PALSU);
   vi.stubEnv("EPRESENSI_USER", USER_PALSU);
@@ -97,6 +102,29 @@ describe("tarikPresensiEpresensiAction - galat", () => {
     const r = await tarikPresensiEpresensiAction({}, form("13", "2026"));
     expect(r.error).toBe("Periode tidak valid - pilih bulan 1-12 dan tahun yang benar.");
     expect(m.tarik).not.toHaveBeenCalled();
+  });
+
+  it("unit yang rekapnya sudah dikirim ke PPABP (komponen mana pun) dilewati, tidak ditimpa", async () => {
+    const hasil = { kejadianDikecualikanKendala: 0 };
+    m.tarik.mockResolvedValue({
+      totalPegawaiSumber: 2,
+      pegawai: [
+        { nip: "199001010000000011", hasil }, // sensitive-ok
+        { nip: "199001010000000012", hasil }, // sensitive-ok
+      ],
+      dilewati: [],
+    });
+    m.findMany.mockResolvedValue([
+      { id: "p1", nip: "199001010000000011", satuanKerja: "Biro Terkirim" }, // sensitive-ok
+      { id: "p2", nip: "199001010000000012", satuanKerja: "Biro Terbuka" }, // sensitive-ok
+    ]);
+    m.kirimFind.mockResolvedValue([{ satuanKerja: "Biro Terkirim", periodeBulan: 9, periodeTahun: 2026 }]);
+    m.simpan.mockResolvedValue({ tersimpan: 1, gagal: [] });
+    const r = await tarikPresensiEpresensiAction({}, form());
+    expect(m.simpan.mock.calls[0][1].map((x: { pegawaiId: string }) => x.pegawaiId)).toEqual(["p2"]);
+    expect(r.ringkasan!.dilewati.some((d) => d.alasan.includes("terkunci"))).toBe(true);
+    // Presensi dikunci oleh kiriman komponen MANA PUN: query tanpa filter komponen.
+    expect(m.kirimFind.mock.calls[0][0].where.komponen).toBeUndefined();
   });
 
   it("gagal simpan: alasan dikelompokkan, tanpa pesan mentah, satu log per kelompok", async () => {

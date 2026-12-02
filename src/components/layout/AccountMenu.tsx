@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Role } from "@prisma/client";
 import { labelPilihanRole, labelRole } from "../../auth/roleLabel";
+import { urutkanRole } from "../../auth/roleAktif";
 
 /**
  * Tombol akun di kaki sidebar - sekarang jadi MENU (popover), bukan cuma
@@ -108,7 +109,7 @@ export function AccountMenu({
               <div className="px-3 pb-1 pt-2.5 text-[10px] font-bold uppercase tracking-[1.2px] text-muted">
                 Ganti peran
               </div>
-              {rolesTersedia.map((r) => {
+              {urutkanRole(rolesTersedia).map((r) => {
                 const aktif = r === role;
                 return (
                   <button

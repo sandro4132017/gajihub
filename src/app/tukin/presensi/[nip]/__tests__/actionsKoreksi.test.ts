@@ -29,7 +29,14 @@ vi.mock("@/lib/prisma", () => ({
     koreksiPresensiHarian: { findUnique: m.koreksiFindUnique, upsert: m.koreksiUpsert, delete: m.koreksiDelete },
     presensiHarian: { findFirst: m.presensiFind },
     auditTrail: { create: m.auditCreate },
-    pengirimanUnit: { findUnique: m.pengirimanFind },
+    pengirimanUnit: {
+    findUnique: m.pengirimanFind,
+    findMany: async (a: unknown) => {
+      // Baris lama = kiriman SEMUA komponen (sama dengan migrasi 2026-12-01).
+      const r = await m.pengirimanFind(a);
+      return r ? [{ komponen: "TUKIN", ...r }, { komponen: "UANG_MAKAN", ...r }] : [];
+    },
+  },
     $transaction: m.transaksi,
   },
 }));
@@ -110,7 +117,7 @@ describe("koreksiJamPresensiAction - pengaman", () => {
     expect(m.writeFile).not.toHaveBeenCalled();
     expect(m.transaksi).not.toHaveBeenCalled();
     // periode diturunkan dari TANGGAL (Agustus 2026), bukan dari form
-    expect(m.pengirimanFind.mock.calls[0][0].where.satuanKerja_periodeBulan_periodeTahun).toEqual({
+    expect(m.pengirimanFind.mock.calls[0][0].where).toEqual({
       satuanKerja: UNIT,
       periodeBulan: 8,
       periodeTahun: 2026,
@@ -432,6 +439,6 @@ describe("hapusKoreksiJamAction", () => {
     const res = await hapusKoreksiJamAction({}, fd());
     expect(res.error).toMatch(/terkunci/);
     expect(m.transaksi).not.toHaveBeenCalled();
-    expect(m.pengirimanFind.mock.calls[0][0].where.satuanKerja_periodeBulan_periodeTahun.periodeBulan).toBe(8);
+    expect(m.pengirimanFind.mock.calls[0][0].where.periodeBulan).toBe(8);
   });
 });

@@ -338,14 +338,14 @@ describe("paginasi dengan approval unit lain", () => {
 describe("notifikasi", () => {
   it("Kasubag TU: rekap dikembalikan (alasan disamarkan) dan banding baru", async () => {
     palsu.pengirimanUnit.findMany.mockResolvedValue([
-      { periodeBulan: 9, periodeTahun: 2026, alasanKembali: `Cek ${NIP_PALSU} dulu` },
+      { komponen: "UANG_MAKAN", periodeBulan: 9, periodeTahun: 2026, alasanKembali: `Cek ${NIP_PALSU} dulu` },
     ]);
     palsu.banding.count.mockResolvedValue(2);
     const n = await ambilNotifikasi(user("KASUBAG_TU", "Biro Contoh"), "Biro Contoh");
     expect(n).toEqual([
       {
-        id: "kembali-2026-9",
-        teks: "Rekap September 2026 dikembalikan PPABP",
+        id: "kembali-2026-9-UANG_MAKAN",
+        teks: "Rekap Uang Makan & Lembur September 2026 dikembalikan PPABP",
         keterangan: "Cek … dulu",
         href: "/kasubag/kalkulasi?bulan=9&tahun=2026",
         nada: "danger",

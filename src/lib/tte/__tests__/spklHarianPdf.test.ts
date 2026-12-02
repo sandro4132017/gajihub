@@ -117,14 +117,13 @@ describe("generateSpklHarianPdf", () => {
     expect(halaman[0]).not.toMatch(/NIP/);
   });
 
-  it("halaman 1 kertas Legal (612x1008), lampiran A4 portrait, di kedua jalur", async () => {
+  it("halaman 1 DAN lampiran kertas Legal (612x1008) portrait, di kedua jalur", async () => {
     for (const d of [data(), data({ tanpaTte: undefined, penandatangan })]) {
       const doc = await PDFDocument.load(await generateSpklHarianPdf(d));
       const p1 = doc.getPage(0).getSize();
       expect([p1.width, p1.height]).toEqual([612, 1008]);
       const p2 = doc.getPage(1).getSize();
-      expect(p2.width).toBeCloseTo(595.32, 1);
-      expect(p2.height).toBeCloseTo(841.92, 1);
+      expect([p2.width, p2.height]).toEqual([612, 1008]);
     }
   });
 

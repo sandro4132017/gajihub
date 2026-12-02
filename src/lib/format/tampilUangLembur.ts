@@ -2,12 +2,13 @@
 // SAKLAR TAMPILAN UANG LEMBUR - satu tempat, bukan tujuh tambalan.
 //
 // KENAPA ADA. Hitungan uang lembur BELUM disetujui atasan (keputusan user
-// 2026-09-02). Tiga hal pokoknya masih menggantung dan ketiganya mengubah
+// 2026-09-02). Dua hal pokoknya masih menggantung dan keduanya mengubah
 // nominal, bukan sekadar tampilan:
 //   - batas 40 jam/bulan  : tidak disebut di SBM 2026 sama sekali;
 //   - pengali 2x hari libur : kata "libur" tidak muncul di SBM 2026;
-//   - "tutup dulu jam kerja harian" sebelum lembur dihitung;
-// semuanya menunggu dokumen tata cara dari Bagian Keuangan. Lihat
+// keduanya menunggu dokumen tata cara dari Bagian Keuangan. ("Tutup dulu jam
+// kerja harian" SUDAH diputuskan user 2026-11-30: tidak ada syarat itu - lembur
+// dihitung sejak jam harus checkout, dan hanya yang punya perintah lembur.) Lihat
 // TODO(confirm) di src/business-logic/uangLembur.ts.
 //
 // EMPAT SAKLAR, BUKAN SATU - dan pemisahannya hasil dua koreksi user.
@@ -122,7 +123,7 @@ export const TAMPILKAN_ADK_LEMBUR = true;
  * berbeda-beda di tiap halaman terbaca sebagai kerusakan, bukan keputusan.
  */
 export const ALASAN_UANG_LEMBUR_DISEMBUNYIKAN =
-  "Uang lembur belum ditampilkan - hitungannya masih menunggu persetujuan atasan (batas jam per bulan, pengali hari libur, dan syarat jam kerja harian belum ditetapkan). Jam lemburnya tetap terekam dan nominalnya akan muncul begitu tata caranya turun.";
+  "Uang lembur belum ditampilkan - hitungannya masih menunggu persetujuan atasan (batas jam per bulan dan pengali hari libur belum ditetapkan). Jam lemburnya tetap terekam dan nominalnya akan muncul begitu tata caranya turun.";
 
 /**
  * Dipasang di tempat nominalnya DITAMPILKAN tapi belum final - beda peran

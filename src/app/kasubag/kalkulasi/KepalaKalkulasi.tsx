@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { FilterBar } from "../../../components/forms/FilterBar";
-import type { KeadaanPengiriman } from "../../../business-logic/pengirimanUnit";
+import {
+  KOMPONEN_KIRIM,
+  LABEL_KOMPONEN_KIRIM,
+  type KeadaanPengiriman,
+  type KomponenKirim,
+} from "../../../business-logic/pengirimanUnit";
 
 /**
  * Kartu kepala halaman Kalkulasi Unit: judul, "<satuan kerja> - <periode>",
@@ -17,6 +22,7 @@ export function KepalaKalkulasi({
   periodeTahun,
   satuanKerjaList,
   keadaan,
+  keadaanPerKomponen,
   sumberAcuan,
   hrefExport,
 }: {
@@ -26,39 +32,82 @@ export function KepalaKalkulasi({
   periodeTahun: number;
   satuanKerjaList: string[];
   keadaan: KeadaanPengiriman;
+  /**
+   * Keadaan tiap komponen (kiriman per komponen, 2026-12-01). Kalau keduanya
+   * sama, cukup satu chip gabungan dari `keadaan`; kalau berbeda, satu chip
+   * per komponen yang sudah bergerak.
+   */
+  keadaanPerKomponen?: Partial<Record<KomponenKirim, KeadaanPengiriman>>;
   /** Ikon "i" dasar aturan - dirakit halaman karena butuh data sumber. */
   sumberAcuan: ReactNode;
   /** null = pengguna tidak berhak mengunduh rekap, tombolnya TIDAK dirender. */
   hrefExport: string | null;
 }) {
   return (
-    <section className="card p-4 sm:p-5" aria-label="Kalkulasi Unit">
-      <h1 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">
-        Kalkulasi Unit
-        {/* BADGE, bukan kartu berisi pesan PPABP. Pesan lengkapnya ada di
+    // Judul DI LUAR kartu: ia membawahi semua tahap di bawahnya, bukan cuma
+    // kartu filter (keputusan user 2026-12-01). Kartu berisi filter & unduh.
+    <>
+      <div>
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">
+          Kalkulasi Unit
+          {/* BADGE, bukan kartu berisi pesan PPABP. Pesan lengkapnya ada di
             Tahap 4; yang dibutuhkan di puncak halaman cuma SATU hal: halaman
             ini sedang dalam tahap apa. */}
-        {keadaan === "DIKEMBALIKAN" && (
-          <span className="rounded-full border border-red/30 bg-red-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-red">
-            Dikembalikan dari PPABP
-          </span>
-        )}
-        {keadaan === "TERKIRIM" && (
-          <span className="rounded-full border border-green/30 bg-green-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-green">
-            Sudah dikirim &amp; terkunci
-          </span>
-        )}
-        {sumberAcuan}
-      </h1>
-      <p className="mt-0.5 text-sm font-bold text-ink">
-        {satuanKerja} &middot; {namaBulan} {periodeTahun}
-      </p>
-      <p className="mt-2 max-w-3xl text-sm text-biru">
-        Hitung Tukin, Uang Makan, dan Uang Lembur seluruh pegawai unit ini untuk satu periode, lalu kirim rekapnya ke
-        PPABP.
-      </p>
+          {keadaanPerKomponen &&
+            !Object.values(keadaanPerKomponen).every((k) => k === keadaan) &&
+            KOMPONEN_KIRIM.map((k) => {
+              const kd = keadaanPerKomponen[k];
+              if (kd === "DIKEMBALIKAN") {
+                return (
+                  <span
+                    key={k}
+                    className="rounded-full border border-red/30 bg-red-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-red"
+                  >
+                    {LABEL_KOMPONEN_KIRIM[k]} dikembalikan PPABP
+                  </span>
+                );
+              }
+              if (kd === "TERKIRIM") {
+                return (
+                  <span
+                    key={k}
+                    className="rounded-full border border-green/30 bg-green-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-green"
+                  >
+                    {LABEL_KOMPONEN_KIRIM[k]} terkirim &amp; terkunci
+                  </span>
+                );
+              }
+              return null;
+            })}
+          {(!keadaanPerKomponen ||
+            Object.values(keadaanPerKomponen).every((k) => k === keadaan)) &&
+            keadaan === "DIKEMBALIKAN" && (
+              <span className="rounded-full border border-red/30 bg-red-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-red">
+                Dikembalikan dari PPABP
+              </span>
+            )}
+          {(!keadaanPerKomponen ||
+            Object.values(keadaanPerKomponen).every((k) => k === keadaan)) &&
+            keadaan === "TERKIRIM" && (
+              <span className="rounded-full border border-green/30 bg-green-tint px-2.5 py-0.5 align-middle text-[11px] font-bold tracking-normal text-green">
+                Sudah dikirim &amp; terkunci
+              </span>
+            )}
+          {sumberAcuan}
+        </h1>
+        <p className="mt-0.5 text-sm font-bold text-ink">
+          {satuanKerja} &middot; {namaBulan} {periodeTahun}
+        </p>
+        <p className="mt-2 max-w-3xl text-sm text-biru">
+          Hitung Tukin, Uang Makan, dan Uang Lembur seluruh pegawai unit ini
+          untuk satu periode, lalu kirim rekapnya ke PPABP.
+        </p>
+      </div>
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-line-2 bg-surface-2 p-3 sm:p-4">
+      <section
+        className="card mt-4 flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5"
+        aria-label="Filter Kalkulasi Unit"
+      >
         <FilterBar
           tanpaKartu
           wajibPeriode
@@ -77,7 +126,7 @@ export function KepalaKalkulasi({
             Unduh Excel
           </a>
         )}
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

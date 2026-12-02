@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount } from "../../../auth/getSessionAccount";
 import { canUploadAnggaranRealisasi, type AuthUser } from "../../../auth/permissions";
@@ -21,7 +22,7 @@ export default async function AnggaranRealisasiPage() {
   }
 
   const [satuanKerjaRows, anggaranList] = await Promise.all([
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
+    daftarSatuanKerja(),
     prisma.anggaranRealisasi.findMany({ orderBy: [{ periodeTahun: "desc" }, { periodeBulan: "desc" }, { satuanKerja: "asc" }] }),
   ]);
 

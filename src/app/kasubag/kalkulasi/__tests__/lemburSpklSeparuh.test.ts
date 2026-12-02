@@ -46,7 +46,14 @@ vi.mock("@/auth/getSessionAccount", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     pegawai: { findUnique: m.pegawaiFind },
-    pengirimanUnit: { findUnique: m.pengirimanFind },
+    pengirimanUnit: {
+    findUnique: m.pengirimanFind,
+    findMany: async (a: unknown) => {
+      // Baris lama = kiriman SEMUA komponen (sama dengan migrasi 2026-12-01).
+      const r = await m.pengirimanFind(a);
+      return r ? [{ komponen: "TUKIN", ...r }, { komponen: "UANG_MAKAN", ...r }] : [];
+    },
+  },
     koreksiPresensiHarian: { findUnique: m.koreksiFindUnique },
     presensiHarian: { findUnique: m.presensiFindUnique },
     auditTrail: { findFirst: m.auditFindFirstPrisma },

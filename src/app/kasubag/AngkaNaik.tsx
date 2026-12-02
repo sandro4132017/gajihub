@@ -1,5 +1,6 @@
 "use client";
 
+import { TEMPO_ANIMASI } from "../../lib/format/tempoAnimasi";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
@@ -71,7 +72,7 @@ export function AngkaNaik({
     let mulai: number | null = null;
     const langkah = (t: number) => {
       if (mulai === null) mulai = t;
-      const maju = Math.min(1, (t - mulai) / durasiMs);
+      const maju = Math.min(1, (t - mulai) / (durasiMs * TEMPO_ANIMASI));
       // easeOutCubic - cepat di awal lalu melambat mendekati angkanya, sehingga
       // digit terakhirnya sempat terbaca alih-alih berhenti mendadak.
       const halus = 1 - Math.pow(1 - maju, 3);
@@ -85,7 +86,7 @@ export function AngkaNaik({
 
     const tid = window.setTimeout(() => {
       rafRef.current = requestAnimationFrame(langkah);
-    }, tundaMs);
+    }, tundaMs * TEMPO_ANIMASI);
 
     return () => {
       window.clearTimeout(tid);

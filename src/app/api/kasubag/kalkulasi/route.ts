@@ -11,6 +11,7 @@ const FIELD_KALKULASI = [
   "periodeBulan",
   "periodeTahun",
   "lanjutkanTanpaLengkap",
+  "komponen",
 ] as const;
 
 export async function POST(req: NextRequest) {

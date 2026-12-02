@@ -461,16 +461,10 @@ export async function signSptjmUnitAction(
         "Hanya Kasubag TU satuan kerja ini yang berwenang menandatangani SPTJM-nya.",
     };
   }
-  // Periode membentuk letak berkas; divalidasi SEBELUM ada baris dokumen atau
-  // pemanggilan BSrE supaya periode cacat tidak meninggalkan dokumen yatim.
   if (!periodeSah(bulan, tahun)) {
     return { error: "Periode tidak sah." };
   }
 
-  // Inti penandatanganan (identitas dari Pegawai, pencocokan NIK, status
-  // sertifikat, BSrE, pencatatan log_gagal_tte, penyimpanan) ada di
-  // src/lib/tte/tandatanganiDokumen.ts - dipakai bersama dokumen lembur.
-  // NIK demo BSrE (TTE_IZINKAN_NIK_DEMO) HANYA berlaku di jalur SPTJM ini.
   return tandatanganiDokumen({
     user: { id: user.id, nip: user.nip },
     jenisDokumen: jenis,
@@ -478,7 +472,6 @@ export async function signSptjmUnitAction(
     periodeBulan: bulan,
     periodeTahun: tahun,
     nomorDokumen,
-    // Judulnya TIDAK lagi menyebut PPK: yang menandatangani Kasubag TU unit.
     judulDokumen: `SPTJM ${jenis.replace("SPTJM_", "")} ${satker} ${bulan}/${tahun}`,
     labelDokumen: "SPTJM",
     namaBerkasResmi: generateNamaFileSptjm(jenis, bulan, tahun, satker),

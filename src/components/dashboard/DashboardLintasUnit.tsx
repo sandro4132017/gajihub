@@ -1,4 +1,6 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
+import { barisWakil, kelompokkanBaris, type KomponenKirim } from "../../business-logic/pengirimanUnit";
 import { prisma } from "../../lib/prisma";
 import type { AuthUser } from "../../auth/permissions";
 import { FilterBar } from "../forms/FilterBar";
@@ -72,7 +74,7 @@ function BarisProgres({
       <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-line">
         <div
           className={`gj-bar h-full rounded-full ${kelasBar}`}
-          style={{ "--lebar-bar": `${persen}%`, animationDelay: `${tundaMs}ms` } as React.CSSProperties}
+          style={{ "--lebar-bar": `${persen}%`, animationDelay: `calc(${tundaMs}ms * var(--tempo))` } as React.CSSProperties}
         />
       </div>
       <p className="mt-1 text-[11px] text-muted">
@@ -138,11 +140,17 @@ export async function DashboardLintasUnit({
   const { bulan, tahun, satker, q, status, hal, per } = searchParams;
 
   const satkerEfektif = resolveSatkerEfektif(authUser, satker);
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const tanpaPeriode = bulan === undefined && tahun === undefined;
+  // Daftar unit & periode terbaru saling lepas - diambil BERSAMAAN.
+  const [satuanKerjaRows, terbaru] = await Promise.all([
+    daftarSatuanKerja(),
+    tanpaPeriode
+      ? prisma.tukinCalculation.findFirst({
+          orderBy: [{ periodeTahun: "desc" }, { periodeBulan: "desc" }],
+          select: { periodeBulan: true, periodeTahun: true },
+        })
+      : Promise.resolve(null),
+  ]);
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(authUser, satuanKerjaRows.map((r) => r.satuanKerja));
 
   // "SEMUA BULAN" DIHORMATI, tidak lagi diam-diam diganti periode terbaru.
@@ -162,11 +170,7 @@ export async function DashboardLintasUnit({
   // pembuka yang berguna.
   let periodeBulan = bulan ? Number(bulan) : undefined;
   let periodeTahun = tahun ? Number(tahun) : undefined;
-  if (bulan === undefined && tahun === undefined) {
-    const terbaru = await prisma.tukinCalculation.findFirst({
-      orderBy: [{ periodeTahun: "desc" }, { periodeBulan: "desc" }],
-      select: { periodeBulan: true, periodeTahun: true },
-    });
+  if (tanpaPeriode) {
     periodeBulan = terbaru?.periodeBulan;
     periodeTahun = terbaru?.periodeTahun;
   }
@@ -234,35 +238,62 @@ export async function DashboardLintasUnit({
     }))
   );
 
-  const [tukinRows, umRows, lemburRows] = await Promise.all([
+  // HANYA kolom yang dipakai panel ini (periode, nilai, unit) - bukan seluruh
+  // kolom kalkulasi (puluhan field per baris Tukin) untuk ~5.000 baris per
+  // periode, atau puluhan ribu pada "Semua bulan".
+  const kolomBaris = { periodeBulan: true, periodeTahun: true, pegawai: { select: { satuanKerja: true } } } as const;
+  const [tukinRows, umRows, lemburRows, pengiriman, selisihMenunggu] = await Promise.all([
     prisma.tukinCalculation.findMany({
       where: { ...filterPeriode, ...filterSatker },
       // satuanKerja dibutuhkan buat mencocokkan baris ke pengiriman unitnya.
-      include: { pegawai: { select: { satuanKerja: true } } },
+      select: { ...kolomBaris, tukinBersih: true },
     }),
     prisma.uangMakan.findMany({
       where: { ...filterPeriode, ...filterSatker },
-      include: { pegawai: { select: { satuanKerja: true } } },
+      select: { ...kolomBaris, totalUangMakan: true },
     }),
     prisma.uangLembur.findMany({
       where: { ...filterPeriode, ...filterSatker },
-      include: { pegawai: { select: { satuanKerja: true } } },
+      select: { ...kolomBaris, totalUangLembur: true },
+    }),
+    // Keadaan tiap baris = keadaan PENGIRIMAN unitnya (lihat catatan di bawah).
+    // Ikut diambil BERSAMAAN - hanya bergantung pada periode.
+    prisma.pengirimanUnit.findMany({
+      where: filterPeriode,
+      select: { satuanKerja: true, komponen: true, status: true, dikirimPada: true, alasanKembali: true, periodeBulan: true, periodeTahun: true },
+    }),
+    prisma.reconciliationStatus.count({
+      where: {
+        status: { in: ["SELISIH", "SANGGAH"] },
+        ...(periodeBulan && periodeTahun ? { periodeBulan, periodeTahun } : {}),
+      },
     }),
   ]);
 
   // Keadaan tiap baris = keadaan PENGIRIMAN unitnya. Satu query untuk
   // ketiga domain sekaligus - pengirimannya memang satu per unit per periode,
   // bukan per jenis pembayaran.
-  const pengiriman = await prisma.pengirimanUnit.findMany({
-    where: filterPeriode,
-    select: { satuanKerja: true, status: true, periodeBulan: true, periodeTahun: true },
-  });
+  //
+  // Sejak 2026-12-01 pengiriman PER KOMPONEN: Tukin ditally dari kiriman
+  // TUKIN, Uang Makan & Lembur dari kiriman UANG_MAKAN. Tally per unit memakai
+  // keadaan gabungan (barisWakil): "terkirim" baru kalau semua komponen.
   // Dikunci dengan periode BARISNYA SENDIRI, bukan periode terpilih. Dulu
   // keduanya selalu sama sehingga tidak ada bedanya; begitu "semua bulan"
   // benar-benar berlaku, memakai periode terpilih akan membuat seluruh
   // pengiriman tertumpuk di satu kunci dan tally-nya salah total.
+  const kunciBaris = (p: { satuanKerja: string; periodeBulan: number; periodeTahun: number }) =>
+    kunciKirim(p.satuanKerja, p.periodeBulan, p.periodeTahun);
+  const petaKomponen = (komponen: KomponenKirim) =>
+    new Map(pengiriman.filter((p) => p.komponen === komponen).map((p) => [kunciBaris(p), p.status]));
+  const petaKirimTukin = petaKomponen("TUKIN");
+  const petaKirimUm = petaKomponen("UANG_MAKAN");
   const petaKirim = new Map(
-    pengiriman.map((p) => [kunciKirim(p.satuanKerja, p.periodeBulan, p.periodeTahun), p.status])
+    [...kelompokkanBaris(pengiriman, kunciBaris)].flatMap(([k, daftar]) => {
+      const w = barisWakil(daftar);
+      // Belum semua komponen terkirim tapi ada barisnya: tetap ditandai
+      // "belum kirim" di tally gabungan (tidak masuk peta).
+      return w ? [[k, w.status] as const] : [];
+    })
   );
   const kunci = (r: { pegawai: { satuanKerja: string }; periodeBulan: number; periodeTahun: number }) =>
     kunciKirim(r.pegawai.satuanKerja, r.periodeBulan, r.periodeTahun);
@@ -290,9 +321,9 @@ export async function DashboardLintasUnit({
   const unitPunyaKalkulasi = new Set(tukinRows.map((r) => kunci(r)));
   const siapKirimBelumDikirim = [...unitPunyaKalkulasi].filter((k) => !petaKirim.has(k)).length;
 
-  const tallyTukin = tallyKirim(tukinRows.map(kunci), petaKirim);
-  const tallyUm = tallyKirim(umRows.map(kunci), petaKirim);
-  const tallyLembur = tallyKirim(lemburRows.map(kunci), petaKirim);
+  const tallyTukin = tallyKirim(tukinRows.map(kunci), petaKirimTukin);
+  const tallyUm = tallyKirim(umRows.map(kunci), petaKirimUm);
+  const tallyLembur = tallyKirim(lemburRows.map(kunci), petaKirimUm);
 
   const nominalTukin = tukinRows.reduce((a, r) => a + r.tukinBersih, 0);
   const nominalUangMakan = umRows.reduce((a, r) => a + r.totalUangMakan, 0);
@@ -327,12 +358,6 @@ export async function DashboardLintasUnit({
   const satuanUnit = periodeCakupan.length > 1 ? "unit-periode" : "unit";
   const persenUnitTerkirim = persenDari(tallyUnit.terkirim, kunciUnitPeriode.length);
 
-  const selisihMenunggu = await prisma.reconciliationStatus.count({
-    where: {
-      status: { in: ["SELISIH", "SANGGAH"] },
-      ...(periodeBulan && periodeTahun ? { periodeBulan, periodeTahun } : {}),
-    },
-  });
 
   // --- BAHAN TABEL MONITORING PER SATUAN KERJA ---------------------------
   //

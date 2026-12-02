@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
   // tersusun: yang tidak ikut tidak boleh sempat masuk ke penyusun baris,
   // karena baris TOTAL di kaki berkas dihitung dari apa yang ada di sana.
   const jenisPegawai = bacaJenisPegawai(req.nextUrl.searchParams.get("jenis"));
-  const satkerBoleh = await satkerTerkirim(prisma, bulan, tahun);
+  const satkerBoleh = await satkerTerkirim(prisma, bulan, tahun, "TUKIN");
   // Penyempitan ke satu unit. Nilai yang tidak cocok jatuh kembali ke seluruh
   // unit terkirim, BUKAN ke berkas kosong - lihat sempitkanKeSatker().
   const { dipakai: satkerDipakai, terpilih: satkerTerpilih } = sempitkanKeSatker(

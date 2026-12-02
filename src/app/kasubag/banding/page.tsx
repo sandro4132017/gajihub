@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../../lib/prisma";
 import { canViewRekapUnitKerja } from "../../../auth/permissions";
@@ -23,11 +24,7 @@ export default async function VerifikasiBandingUnitPage({
   }
   const { authUser, satkerEfektif } = akses;
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(authUser, satuanKerjaRows.map((r) => r.satuanKerja));
 
   if (!satkerEfektif) {

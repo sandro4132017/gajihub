@@ -228,7 +228,7 @@ export function PanelTteSptjm({
             type="button"
             onClick={() => setNotifSukses(null)}
             aria-label="Tutup notifikasi"
-            className="rounded p-0.5 text-green hover:bg-green/20"
+            className="tutup-putar rounded p-0.5 text-green hover:bg-green/20"
           >
             <FiX className="size-3.5" />
           </button>

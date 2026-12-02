@@ -84,7 +84,6 @@ export async function putuskanPembayaranAction(
 
     revalidatePath("/ppabp/banding");
     revalidatePath("/ppabp");
-    revalidatePath("/ppabp/rekonsiliasi"); // halaman lama, sampai digabung penuh
 
     if (keputusan === "HOLD_PEMBAYARAN") {
       return { success: `Tercatat: pembayaran ditahan. ${CATATAN_ADK_BELUM_MENAHAN}` };

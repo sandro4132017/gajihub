@@ -8,7 +8,6 @@ import {
 } from "../../../../business-logic/rincianJamKerjaHarian";
 import type { BarisTabelRincianJamKerja } from "./TabelRincianJamKerja";
 
-/** Kolom `PresensiHarian` yang dibutuhkan rincian per hari. */
 export interface HariPresensiPegawai {
   tanggal: Date;
   statusKehadiran: string;
@@ -29,23 +28,12 @@ export interface KoreksiHariPegawai {
 
 const menitDariWaktu = (w: Date | null) => (w === null ? null : w.getUTCHours() * 60 + w.getUTCMinutes());
 
-/**
- * Rincian per hari satu pegawai - dipakai halaman `/tukin/presensi/[nip]` DAN
- * Excel perorangannya, supaya keduanya tidak bisa bercerita beda. Murni.
- *
- * Menit terlambat / pulang cepat diambil dari `PresensiHarian` (angka mesin
- * yang membayar), bukan dihitung ulang di sini.
- */
 export function susunBarisHarianPegawai(
   harian: readonly HariPresensiPegawai[],
   opsi: {
     petaKoreksi: ReadonlyMap<string, KoreksiHariPegawai>;
     tanggalKendala: ReadonlySet<string>;
     hariLibur: ReadonlyMap<string, string>;
-    /**
-     * Tanggal ber-SPKL (lembur yang diperintahkan). Di tanggal itu jam koreksi
-     * adalah jam NYATA, sementara yang tampil harus jam yang DIBAYAR (mesin).
-     */
     tanggalSpkl?: ReadonlyMap<string, unknown> | ReadonlySet<string>;
   }
 ): BarisTabelRincianJamKerja[] {

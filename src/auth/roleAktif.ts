@@ -38,6 +38,31 @@ export function daftarRoleTersedia(user: PemilikRole): Role[] {
   return hasil;
 }
 
+/**
+ * Urutan TAMPIL role di menu "Ganti peran" - mengikuti ALUR KERJA penggajian
+ * (keputusan user 2026-12-02): diri sendiri -> pemberi perintah lembur ->
+ * penyusun rekap unit -> pengelola SK -> pembayar -> pemantau -> teknis.
+ * Hanya urutan tampilan; tidak mengubah role bawaan login maupun hak akses.
+ */
+export const URUTAN_ROLE: readonly Role[] = [
+  "PEGAWAI",
+  "KEPALA_TIM",
+  "KASUBAG_TU",
+  "OSDMA",
+  "PPABP",
+  "PIMPINAN",
+  "ADMIN",
+];
+
+/** Salinan daftar role yang diurutkan menurut URUTAN_ROLE (role tak dikenal di akhir). */
+export function urutkanRole(roles: readonly Role[]): Role[] {
+  const posisi = (r: Role) => {
+    const i = URUTAN_ROLE.indexOf(r);
+    return i === -1 ? URUTAN_ROLE.length : i;
+  };
+  return [...roles].sort((a, b) => posisi(a) - posisi(b));
+}
+
 /** true kalau akun ini punya lebih dari satu role (menu "Ganti role" ditampilkan). */
 export function punyaMultiRole(user: PemilikRole): boolean {
   return daftarRoleTersedia(user).length > 1;

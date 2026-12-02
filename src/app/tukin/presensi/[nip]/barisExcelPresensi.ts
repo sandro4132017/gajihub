@@ -4,10 +4,6 @@ import {
   type BagianPotonganHarian,
 } from "../../../../business-logic/rincianJamKerjaHarian";
 
-/**
- * Baris Excel presensi perorangan - kolomnya sama dengan tabel "Rincian
- * harian" di `/tukin/presensi/[nip]` (mode Presensi). Murni, tanpa prisma.
- */
 export const HEADER_EXCEL_PRESENSI_PEGAWAI = [
   "Tanggal",
   "Hari",
@@ -23,7 +19,6 @@ export const HEADER_EXCEL_PRESENSI_PEGAWAI = [
   "Koreksi",
 ] as const;
 
-/** Sama dengan `BERHAK_UANG_MAKAN` di halaman rincian pegawai. */
 const BERHAK_UANG_MAKAN = ["WFO", "HADIR", "TERLAMBAT", "WFH", "WFA"];
 
 export interface HariExcelPresensi {
@@ -44,18 +39,11 @@ export interface KoreksiExcelPresensi {
 
 export type SelExcel = string | number | Date;
 
-/** Potongan hari itu, sejajar dengan `harian` - dari `susunBarisHarianPegawai`. */
 export interface PotonganExcelPresensi {
-  /** Pecahan bobot kehadiran (0,016 = 1,6%). */
   potonganPersen: number;
   bagianPotongan: readonly BagianPotonganHarian[];
 }
 
-/**
- * Jam Masuk/Pulang yang ditulis = jam yang BERLAKU (koreksi petugas menimpa
- * jam mesin), dan kolom Koreksi menyebut jam aslinya supaya tetap bisa diaudit.
- * Lembur mengikuti halaman: koreksi lembur menimpa jam mesin.
- */
 export function susunBarisExcelPresensiPegawai(
   harian: readonly HariExcelPresensi[],
   koreksiPerTanggal: ReadonlyMap<string, KoreksiExcelPresensi>,
@@ -75,7 +63,6 @@ export function susunBarisExcelPresensiPegawai(
     if (k?.jamLembur != null && k.jamLembur !== h.jamLembur) catatanKoreksi.push("lembur");
 
     return [
-      // Tanggal sebagai tanggal Excel (bisa disortir); formatnya dipasang per kolom.
       h.tanggal,
       NAMA_HARI[hariKe],
       LABEL_STATUS[h.statusKehadiran] ?? h.statusKehadiran,
@@ -84,7 +71,6 @@ export function susunBarisExcelPresensiPegawai(
       h.menitTerlambat > 0 ? h.menitTerlambat : "-",
       h.menitPulangCepat > 0 ? h.menitPulangCepat : "-",
       jamLembur > 0 ? lemburTeks(jamLembur) : "-",
-      // Angka persen (1,6 = 1,6%) supaya bisa dijumlah di Excel.
       pot && pot.potonganPersen > 0 ? Math.round(pot.potonganPersen * 100 * 100) / 100 : "-",
       pot && pot.bagianPotongan.length > 0 ? teksKeteranganPotongan(pot.bagianPotongan) : "-",
       akhirPekan ? "akhir pekan" : BERHAK_UANG_MAKAN.includes(h.statusKehadiran) ? "berhak" : "tidak",

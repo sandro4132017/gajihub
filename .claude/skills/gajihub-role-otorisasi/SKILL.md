@@ -313,7 +313,7 @@ KASUBAG_TU) buat halaman yang punya filter satker opsional:
   BEDA-nya: (1) tidak di-scope ke satu unit (`satkerEfektif` boleh kosong =
   semua satker), (2) tambahan tile "Rekonsiliasi perlu ditangani" (COUNT
   `ReconciliationStatus` berstatus SELISIH/SANGGAH, link ke
-  `/ppabp/rekonsiliasi`), (3) card "Anggaran vs Realisasi" (total pagu vs
+  `/ppabp/rekonsiliasi` (sejak 2026-11-30 dialihkan ke `/ppabp/banding`)), (3) card "Anggaran vs Realisasi" (total pagu vs
   realisasi periode ini, link ke `/ppabp/anggaran`). Logic tally di-extract
   jadi `src/app/tallyApproval.ts` (REFACTOR, bukan fitur baru) supaya
   dipakai bareng `kasubag/page.tsx` DAN halaman ini - tidak ada duplikasi
@@ -479,7 +479,7 @@ canApprove/canUbah apapun buat role ini, SENGAJA, sesuai role matrix
 - `pimpinan/page.tsx` (BARU) - guard sendiri + panggil
   `DashboardLintasUnit` dengan `readOnly={true}`. Bedanya di komponen
   shared: tile "Rekonsiliasi perlu ditangani" jadi ANGKA SAJA (bukan
-  `<Link>` ke `/ppabp/rekonsiliasi`) dan link "Kelola Anggaran &
+  `<Link>` ke `/ppabp/rekonsiliasi` (sejak 2026-11-30 dialihkan ke `/ppabp/banding`)) dan link "Kelola Anggaran &
   Realisasi" disembunyikan - keduanya menuju halaman yang PIMPINAN
   memang tidak berwenang akses (`canViewRekonsiliasiLintasSatker`/
   `canUploadAnggaranRealisasi` cuma PPABP/ADMIN, TIDAK ADA PIMPINAN) -

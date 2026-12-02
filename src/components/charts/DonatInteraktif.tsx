@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   angkaId,
+  gayaIrisanDonat,
   hitungBusurDonat,
   KELAS_LUBANG_DONAT,
   persenTeks,
@@ -109,7 +110,8 @@ export function DonatInteraktif({
               transform="rotate(-90 50 50)"
               tabIndex={0}
               aria-label={`${p.label}: ${angkaId(p.jumlah)} (${persenTeks(p.jumlah, total)})`}
-              className={`${p.kelasGaris} cursor-pointer outline-none transition-[stroke-width,opacity] duration-150 ${
+              style={gayaIrisanDonat(panjang, mulai)}
+              className={`gj-donat ${p.kelasGaris} cursor-pointer outline-none transition-[stroke-width,opacity] duration-150 ${
                 aktif && aktif !== p.kode ? "opacity-35" : "opacity-100"
               }`}
               onMouseEnter={() => setAktif(p.kode)}

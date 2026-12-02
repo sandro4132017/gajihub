@@ -22,6 +22,7 @@
 // pegawai). Jaga akses ke server/skrip ini sebagaimana akses administratif.
 // ============================================================================
 
+import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "../lib/kunciKirimDb";
 import { PrismaClient } from "@prisma/client";
 import { tarikPresensiPeriode } from "../adapters/EpresensiAdapter";
 import { simpanHasilPresensi } from "./simpanRekapPresensi";
@@ -145,8 +146,28 @@ async function main() {
   }
   console.log(`\nDicatat atas nama: ${operator.nama} (${operator.nip}, ${operator.role})`);
 
+  // Unit yang rekapnya sudah dikirim ke PPABP (komponen mana pun) dilewati -
+  // sama dengan aksi sinkron di layar (lihat tukin/presensi/actionsSync.ts).
+  const terkunci = await satkerPeriodeTerkunci(prisma, [{ bulan, tahun }], "APA_PUN");
+  const pegawaiTerkunci = terkunci.size
+    ? new Set(
+        (
+          await prisma.pegawai.findMany({
+            where: { id: { in: siapTulis.map((s) => s.pegawaiId) } },
+            select: { id: true, satuanKerja: true },
+          })
+        )
+          .filter((p) => terkunci.has(kunciSatkerPeriode(p.satuanKerja, bulan, tahun)))
+          .map((p) => p.id)
+      )
+    : new Set<string>();
+  if (pegawaiTerkunci.size > 0) {
+    console.log(`\nDilewati ${pegawaiTerkunci.size} pegawai: rekap unitnya sudah dikirim ke PPABP (terkunci).`);
+  }
+
   let tersimpan = 0;
   for (const s of siapTulis) {
+    if (pegawaiTerkunci.has(s.pegawaiId)) continue;
     await simpanHasilPresensi(prisma, {
       pegawaiId: s.pegawaiId,
       periodeBulan: bulan,

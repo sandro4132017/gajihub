@@ -378,6 +378,9 @@ model TukinCalculation {
 
   @@unique([pegawaiId, periodeBulan, periodeTahun])
   @@index([status])
+  // Query per PERIODE lintas unit (daftar periode, dashboard, ADK) tidak bisa
+  // memakai unique (pegawaiId, ...) karena pegawaiId kolom pertamanya.
+  @@index([periodeTahun, periodeBulan])
   @@map("tukin_calculation")
 }
 
@@ -404,6 +407,9 @@ model UangMakan {
   approvedBy     String?   @map("approved_by")
 
   @@unique([pegawaiId, periodeBulan, periodeTahun])
+  // Query per PERIODE lintas unit (daftar periode, dashboard, ADK) tidak bisa
+  // memakai unique (pegawaiId, ...) karena pegawaiId kolom pertamanya.
+  @@index([periodeTahun, periodeBulan])
   @@map("uang_makan")
 }
 
@@ -434,6 +440,9 @@ model UangLembur {
   approvedBy     String?   @map("approved_by")
 
   @@unique([pegawaiId, periodeBulan, periodeTahun])
+  // Query per PERIODE lintas unit (daftar periode, dashboard, ADK) tidak bisa
+  // memakai unique (pegawaiId, ...) karena pegawaiId kolom pertamanya.
+  @@index([periodeTahun, periodeBulan])
   @@map("uang_lembur")
 }
 
@@ -500,6 +509,9 @@ model AuditTrail {
   timestamp   DateTime @default(now())
 
   @@index([entitas, entitasId])
+  // Notifikasi PPABP mencari ekspor ADK sejak tanggal tertentu
+  // (entitas = "export_adk", timestamp >= ...) - lihat kabarData.ts.
+  @@index([entitas, timestamp])
   @@index([timestamp])
   @@index([satuanKerja, timestamp])
   @@map("audit_trail")
@@ -1644,10 +1656,16 @@ model HariLiburNasional {
 // sudah lewat, dan alur Banding/SK KGB/SK Hukdis masih memakainya. Yang
 // dihentikan cuma pemakaiannya untuk kalkulasi Tukin/Uang Makan/Uang Lembur.
 //
-// KUNCI. Begitu dikirim, seluruh kalkulasi unit periode itu TERKUNCI: tidak
-// bisa dihitung ulang, tidak bisa disunting, dan tidak bisa ditarik kembali
-// oleh unit. Ini yang membuat angka yang dilihat PPABP sama persis dengan
-// yang dikirim.
+// KUNCI. Begitu dikirim, kalkulasi KOMPONEN itu untuk unit & periode itu
+// TERKUNCI: tidak bisa dihitung ulang, tidak bisa disunting, dan tidak bisa
+// ditarik kembali oleh unit. Ini yang membuat angka yang dilihat PPABP sama
+// persis dengan yang dikirim.
+//
+// PER KOMPONEN (keputusan user 2026-12-01): satu baris per (unit, periode,
+// komponen). TUKIN menunggu predikat kinerja; UANG_MAKAN (menaungi juga Uang
+// Lembur - sama-sama SBM, tidak memakai predikat) bisa dikirim lebih dulu.
+// Presensi terkunci begitu komponen MANA PUN terkirim, karena presensi
+// menentukan keduanya.
 //
 // JALAN KELUARNYA CUMA SATU, DAN ADA DI TANGAN PPABP: "Kembalikan ke unit"
 // dengan alasan wajib. Tanpa itu satu salah kirim mengunci periode sampai ada
@@ -1660,6 +1678,12 @@ model PengirimanUnit {
   satuanKerja  String @map("satuan_kerja")
   periodeBulan Int    @map("periode_bulan")
   periodeTahun Int    @map("periode_tahun")
+
+  /// TUKIN | UANG_MAKAN (UANG_MAKAN juga menaungi Uang Lembur). String, bukan
+  /// enum, sama dengan `status` - memecah lembur jadi komponen sendiri nanti
+  /// cukup migrasi data, tanpa ALTER TYPE. Union TS-nya di
+  /// src/business-logic/pengirimanUnit.ts.
+  komponen String @map("komponen")
 
   /// TERKIRIM = terkunci di PPABP. DIKEMBALIKAN = unit boleh menyunting lagi.
   /// Tidak ada nilai "DRAFT": unit yang belum mengirim tidak punya baris di
@@ -1690,7 +1714,8 @@ model PengirimanUnit {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  @@unique([satuanKerja, periodeBulan, periodeTahun])
+  // Nama index dipendekkan: bawaan Prisma melebihi 63 karakter batas PostgreSQL.
+  @@unique([satuanKerja, periodeBulan, periodeTahun, komponen], name: "kunciKomponen", map: "pengiriman_unit_satker_periode_komponen_key")
   @@index([periodeBulan, periodeTahun])
   @@index([status])
   @@map("pengiriman_unit")
@@ -1932,6 +1957,9 @@ enum StatusPerintahLembur {
   DRAFT
   TERKIRIM
   GAGAL
+  /// Dibatalkan pembuatnya sebelum 15.00 WIB hari lemburnya (keputusan user
+  /// 2026-12-01). Baris TIDAK dihapus - jejaknya bukti untuk audit.
+  DIBATALKAN
 }
 
 /// Perintah lembur yang dibuat Kepala Tim untuk anggota timnya pada SATU tanggal.
@@ -1964,6 +1992,12 @@ model PerintahLembur {
 
   /// Kursor bot WA: terisi saat perintah sudah dikirim ke anggota.
   dikirimPada DateTime? @map("dikirim_pada")
+
+  /// Pembatalan seluruh perintah (status DIBATALKAN). Pelakunya di AuditTrail.
+  dibatalkanPada DateTime? @map("dibatalkan_pada")
+  alasanBatal    String?   @map("alasan_batal")
+  /// Terakhir diubah pembuatnya (anggota/jam/uraian) sebelum 15.00 WIB.
+  diubahPada     DateTime? @map("diubah_pada")
 
   anggota PerintahLemburAnggota[]
 
@@ -1998,7 +2032,13 @@ model PerintahLemburAnggota {
   /// PostgreSQL menganggap NULL selalu berbeda, jadi baris DRAFT/GAGAL (null)
   /// tidak pernah bentrok; hanya dua baris `true` untuk pegawai+tanggal yang
   /// sama yang ditolak. Diisi bersama PerintahLembur.status dalam satu transaksi.
+  /// `null` juga berarti anggota ini DIKELUARKAN/dibatalkan (dibatalkanPada
+  /// terisi) - pegawainya bebas diberi perintah lain pada tanggal itu.
   terkirim Boolean?
+
+  /// Anggota dikeluarkan dari perintah, atau perintahnya dibatalkan.
+  dibatalkanPada DateTime? @map("dibatalkan_pada")
+  alasanBatal    String?   @map("alasan_batal")
 
   @@unique([perintahLemburId, pegawaiId])
   @@unique([pegawaiId, tanggal, terkirim])

@@ -29,6 +29,7 @@ const render = (o: Partial<Parameters<typeof PapanProgres>[0]> = {}) =>
   renderToStaticMarkup(
     <PapanProgres
       progres={PROGRES}
+      komponen="TUKIN"
       periodeBulan={8}
       periodeTahun={2026}
       bolehKembalikan

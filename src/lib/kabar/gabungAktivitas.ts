@@ -147,6 +147,8 @@ export interface KirimanTerkirim {
   bulan: number;
   tahun: number;
   dikirimPada: Date;
+  /** TUKIN | UANG_MAKAN; kosong = kiriman lama (semua komponen). */
+  komponen?: string;
 }
 
 export interface EksporAdk {
@@ -174,6 +176,16 @@ export interface RekapMenunggu {
 const JENIS_EKSPOR_PEMROSES = ["tukin-", "uang-makan-"] as const;
 
 /**
+ * Kiriman per komponen (keputusan user 2026-12-01): kiriman TUKIN diproses
+ * oleh unduhan ADK Tukin; kiriman UANG_MAKAN oleh unduhan ADK Uang Makan
+ * atau Uang Lembur.
+ */
+const EKSPOR_PEMROSES_KOMPONEN: Record<string, readonly string[]> = {
+  TUKIN: ["tukin-"],
+  UANG_MAKAN: ["uang-makan-", "uang-lembur-"],
+};
+
+/**
  * Rekap TERKIRIM yang belum diproses PPABP: belum ada unduhan ADK Tukin atau
  * Uang Makan periode itu setelah rekap dikirim yang mencakup unitnya.
  */
@@ -182,17 +194,24 @@ export function rekapMenungguProses(
   ekspor: readonly EksporAdk[]
 ): RekapMenunggu[] {
   const peta = new Map<string, RekapMenunggu>();
+  // Satu unit dihitung SEKALI per periode, walau dua komponennya sama-sama
+  // menunggu.
+  const unitTerhitung = new Set<string>();
   for (const k of kiriman) {
     const akhiran = `-${k.bulan}-${k.tahun}`;
+    const pemroses = (k.komponen && EKSPOR_PEMROSES_KOMPONEN[k.komponen]) || JENIS_EKSPOR_PEMROSES;
     const sudah = ekspor.some(
       (e) =>
-        JENIS_EKSPOR_PEMROSES.some((awalan) => e.entitasId.startsWith(awalan)) &&
+        pemroses.some((awalan) => e.entitasId.startsWith(awalan)) &&
         e.entitasId.endsWith(akhiran) &&
         e.timestamp.getTime() > k.dikirimPada.getTime() &&
         (e.satuanKerja === SEMUA_UNIT_TERKIRIM || e.satuanKerja === k.satuanKerja)
     );
     if (sudah) continue;
     const kunci = `${k.tahun}-${k.bulan}`;
+    const kunciUnit = `${kunci}|${k.satuanKerja}`;
+    if (unitTerhitung.has(kunciUnit)) continue;
+    unitTerhitung.add(kunciUnit);
     const ada = peta.get(kunci);
     if (ada) ada.jumlahUnit += 1;
     else peta.set(kunci, { bulan: k.bulan, tahun: k.tahun, jumlahUnit: 1 });

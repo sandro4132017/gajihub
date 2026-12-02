@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { palsu, izin, hari } = vi.hoisted(() => ({
   palsu: {
     pegawai: { findMany: vi.fn(), findUnique: vi.fn() },
-    pengirimanUnit: { findUnique: vi.fn() },
+    pengirimanUnit: { findMany: vi.fn() },
     verifikasiTabelUnit: { findMany: vi.fn() },
     pengecualianPegawai: { findMany: vi.fn() },
     presensiHarian: { groupBy: vi.fn(), findMany: vi.fn() },
@@ -190,15 +190,17 @@ function siapkan(o: Opsi = {}) {
     Promise.resolve(arg?.distinct ? [{ satuanKerja: SATKER }, { satuanKerja: "Pusdatik" }] : pegawai),
   );
   palsu.pegawai.findUnique.mockResolvedValue({ nama: "Kasubag Uji" });
-  palsu.pengirimanUnit.findUnique.mockResolvedValue(
+  // Kiriman per komponen: `kirim` = keadaan kedua komponen sekaligus.
+  palsu.pengirimanUnit.findMany.mockResolvedValue(
     kirim
-      ? {
+      ? (["TUKIN", "UANG_MAKAN"] as const).map((komponen) => ({
+          komponen,
           status: kirim.status,
           dikirimPada: T_HITUNG,
           alasanKembali: kirim.alasanKembali ?? null,
           dikembalikanPada: kirim.dikembalikanPada ?? null,
-        }
-      : null,
+        }))
+      : [],
   );
   palsu.verifikasiTabelUnit.findMany.mockResolvedValue(
     tabel.map((jenisTabel) => ({
@@ -276,6 +278,15 @@ const TTE_SAH = {
 };
 
 beforeEach(() => {
+  // Daftar satuan kerja & daftar periode kini memakai GROUP BY (lihat
+  // src/lib/daftarSatuanKerja.ts, periodeDefault.ts); mock-nya meneruskan ke
+  // findMany({ distinct }) palsu yang sudah ada, jadi isi data uji tidak berubah.
+  (palsu.pegawai as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.pegawai.findMany({ ...arg, distinct: arg.by } as never)
+  );
+  (palsu.predikatKinerja as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.predikatKinerja.findMany({ ...arg, distinct: arg.by } as never)
+  );
   vi.clearAllMocks();
   izin.export = true;
   hari.map = new Map();
@@ -293,7 +304,8 @@ describe("Kalkulasi Unit - inventaris fungsi", () => {
 
   it("tombol Hitung (KalkulasiMassalForm) selalu ada", async () => {
     const html = await render();
-    expect(html).toContain("Hitung sekarang");
+    expect(html).toContain("Hitung Tukin");
+    expect(html).toContain("Hitung Uang Makan &amp; Lembur");
     expect(html).toContain('name="periodeBulan"');
   });
 
@@ -352,7 +364,9 @@ describe("Kalkulasi Unit - inventaris fungsi", () => {
     siapkan({ kirim: { status: "TERKIRIM" }, tabel: SEMUA_WAJIB, tte: TTE_SAH });
     const html = await render();
     expect(html).toContain("Sudah dikirim &amp; terkunci"); // chip di kepala halaman
-    expect(html).toContain("Periode Ini Terkunci"); // Tahap 4
+    // Tahap 4: kedua panel komponen terkunci.
+    expect(html).toContain("Tukin Terkunci");
+    expect(html).toContain("Uang Makan &amp; Lembur Terkunci");
     expect(html).not.toContain('name="pernyataan"');
     // Tahap 3 hanya-baca: chip sah, tinggal Lihat PDF, tanpa TTE Ulang/BSrE
     expect(html).toContain("Sudah TTE &amp; Diperiksa");
@@ -456,7 +470,7 @@ describe("Kalkulasi Unit - stepper & Tahap 1", () => {
     siapkan({ kirim: { status: "TERKIRIM" }, tabel: SEMUA_WAJIB, tte: TTE_SAH });
     const terkirim = await render();
     expect(terkirim).toContain("Terkirim &amp; terkunci");
-    expect(terkirim).toContain("Periode Ini Terkunci");
+    expect(terkirim).toContain("Tukin Terkunci");
     expect(terkirim).toContain("2/2 SPTJM");
   });
 
@@ -582,7 +596,7 @@ describe("Kalkulasi Unit - Tahap 2 (tab, cari, tabel)", () => {
     expect(html).not.toContain("Pegawai Uji Dua");
     expect(semua).toContain("Pegawai Uji Dua");
     // angka yang sama persis
-    for (const angka of ["Rincian Tukin (2 pegawai)", "2 Siap • 0 Perlu Ditinjau", "0 / 2 Selesai", "2 Pegawai Valid"]) {
+    for (const angka of ["Rincian Tukin (2 pegawai)", "2 Siap • 0 Perlu Ditinjau", "0 / 1 Selesai", "2 Pegawai Valid"]) {
       expect(html).toContain(angka);
     }
     expect(html).toMatch(/Total Bersih:[^R]*Rp\s6\.000\.000/);
@@ -613,7 +627,8 @@ describe("Kalkulasi Unit - Tahap 2 (tab, cari, tabel)", () => {
     siapkan({ pegawai: [pegawaiRow(1, "Pegawai Uji Satu"), pegawaiRow(2, "Pegawai Uji Dua", { predikat: false, tukin: false })] });
     const html = await render();
     const tahap2 = html.slice(html.indexOf('id="tahap-2"'));
-    expect(tahap2.indexOf("Hitung sekarang")).toBeGreaterThan(-1);
+    expect(tahap2.indexOf("Hitung Tukin")).toBeGreaterThan(-1);
+    expect(tahap2).toContain("Hitung Uang Makan &amp; Lembur");
     expect(tahap2).toContain('name="lanjutkanTanpaLengkap"');
     expect(tahap2).toContain("1 pegawai belum punya predikat kinerja.");
     expect(tahap2).toContain("Tinjau &amp; Kecualikan");
@@ -663,7 +678,12 @@ describe("Kalkulasi Unit - Tahap 3 & 4", () => {
     expect(t4).toContain("Pengiriman &amp; Penguncian Periode");
     expect(t4).toContain(">Terbuka</span>");
     expect(t4).toContain("1. Dokumen SPTJM PPK (TTE)");
-    expect(t4).toContain("0 / 2 Selesai");
+    // Per komponen: tiap panel menagih SPTJM-nya sendiri (0 / 1).
+    expect(t4.match(/0 \/ 1 Selesai/g)).toHaveLength(2);
+    expect(t4).toContain(">Uang Makan &amp; Lembur</h3>");
+    expect(t4).toContain(">Tukin</h3>");
+    // Validasi nominal nol hanya di panel Tukin.
+    expect(t4.match(/Validasi Nominal Nol/g)).toHaveLength(1);
     expect(t4).toContain("2. Validasi Nominal Nol");
     expect(t4).toContain("2 Pegawai Valid");
     expect(t4).not.toContain("Tabel wajib diperiksa");
@@ -683,7 +703,7 @@ describe("Kalkulasi Unit - Tahap 3 & 4", () => {
   it("belum ada TTE (data beres): kotak SPTJM menunjukkan 0 / 2 dan pernyataan nonaktif", async () => {
     siapkan({ tabel: SEMUA_WAJIB });
     const html = await render();
-    expect(html.slice(html.indexOf('id="tahap-4"'))).toContain("0 / 2 Selesai");
+    expect(html.slice(html.indexOf('id="tahap-4"'))).toContain("0 / 1 Selesai");
     expect(pernyataanNonaktif(html)).toBe(true);
   });
 
@@ -691,10 +711,27 @@ describe("Kalkulasi Unit - Tahap 3 & 4", () => {
     siapkan({ tabel: SEMUA_WAJIB, tte: TTE_SAH });
     const html = await render();
     const t4 = html.slice(html.indexOf('id="tahap-4"'));
-    expect(t4).toContain("2 / 2 Selesai");
+    expect(t4.match(/1 \/ 1 Selesai/g)).toHaveLength(2);
     expect(pernyataanNonaktif(t4)).toBe(false);
     expect(t4).not.toContain("Belum siap dikirim");
     expect(t4).toContain("Lengkapi TTE, Checklist &amp; Pernyataan"); // pernyataan belum dicentang
+  });
+
+  it("Uang Makan terkirim, Tukin belum: chip per komponen, panel Tukin tetap bisa dikirim", async () => {
+    siapkan({ tabel: SEMUA_WAJIB, tte: TTE_SAH });
+    palsu.pengirimanUnit.findMany.mockResolvedValue([
+      { komponen: "UANG_MAKAN", status: "TERKIRIM", dikirimPada: T_HITUNG, alasanKembali: null, dikembalikanPada: null },
+    ]);
+    const html = await render();
+    expect(html).toContain("Uang Makan &amp; Lembur terkirim &amp; terkunci");
+    expect(html).not.toContain("Sudah dikirim &amp; terkunci");
+    const t4 = html.slice(html.indexOf('id="tahap-4"'));
+    expect(t4).toContain("Uang Makan &amp; Lembur Terkunci");
+    expect(t4).not.toContain("Tukin Terkunci");
+    expect(t4.match(/name="pernyataan"/g)).toHaveLength(1);
+    // Tombol hitung: Uang Makan terkunci, Tukin masih bisa.
+    expect(html).toContain("Uang Makan &amp; Lembur terkunci");
+    expect(html).toContain(">Hitung Tukin<");
   });
 
   it("validasi nominal nol hanya info: daftar ditampilkan, pengiriman tidak tertahan", async () => {

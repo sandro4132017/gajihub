@@ -56,7 +56,7 @@ export async function dataUangMakanHarian(
   // Kalau kedua berkas memakai aturan berbeda, satu periode bisa menghasilkan
   // ADK Tukin berisi unit A tapi ADK Uang Makan tidak, dan selisihnya baru
   // ketahuan setelah keduanya diunggah ke Web Gaji.
-  const semuaTerkirim = await satkerTerkirim(prisma, bulan, tahun);
+  const semuaTerkirim = await satkerTerkirim(prisma, bulan, tahun, "UANG_MAKAN");
   const satkerBoleh = satuanKerja ? semuaTerkirim.filter((s) => s === satuanKerja) : semuaTerkirim;
   const rows = await prisma.uangMakan.findMany({
     where: whereIkutAdk(bulan, tahun, satkerBoleh, jenis ?? null),

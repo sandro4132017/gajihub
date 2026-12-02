@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const m = vi.hoisted(() => ({
+  kirimFindMany: vi.fn(),
   ambilUserSesi: vi.fn(),
   sign: vi.fn(),
   pdf: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     pegawai: { findUnique: m.pegawaiFindUnique, findMany: m.pegawaiFindMany },
     perintahLemburAnggota: { findMany: m.anggotaFindMany },
+    pengirimanUnit: { findMany: async (a: unknown) => (await m.kirimFindMany(a)) ?? [] },
     dokumenTte: { findUnique: m.dokumenFindUnique, update: m.dokumenUpdate },
     auditTrail: { create: m.auditCreate },
     $transaction: m.transaction,
@@ -94,6 +96,8 @@ const kirim = (b: Record<string, unknown>) =>
   );
 
 beforeEach(() => {
+  m.kirimFindMany.mockReset();
+  m.kirimFindMany.mockResolvedValue([]);
   sakelar.aktif = true;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(PUKUL_10_WIB);
@@ -438,6 +442,14 @@ describe("POST /api/lembur/perintah - kirim TANPA TTE (sakelar mati)", () => {
     expect(m.sign).not.toHaveBeenCalled();
     expect(m.pdf).not.toHaveBeenCalled();
     expect(m.dokumenFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("rekap unit periode itu sudah dikirim ke PPABP -> perintah baru ditolak 409 (keputusan 2026-12-01)", async () => {
+    m.kirimFindMany.mockResolvedValue([{ satuanKerja: SATKER, periodeBulan: 12, periodeTahun: 2026 }]);
+    const res = await kirim(badanDasar({ nik: undefined, passphrase: undefined }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/sudah dikirim ke PPABP/);
+    expect(m.transaction).not.toHaveBeenCalled();
   });
 
   it("NIK/passphrase yang dikirim tetap diabaikan (NIK tidak sah pun tidak menolak)", async () => {

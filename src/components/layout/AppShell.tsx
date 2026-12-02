@@ -2,6 +2,7 @@
 
 import { DetakSesi } from "./DetakSesi";
 import { BarProgresNavigasi } from "./BarProgresNavigasi";
+import { TiraiHalaman } from "./TiraiHalaman";
 import { PenandaMasukSso } from "./PenandaMasukSso";
 import { type ReactNode, Suspense, useState } from "react";
 import Link from "next/link";
@@ -19,7 +20,6 @@ import {
   RiCalculatorLine,
   RiCalendarCheckLine,
   RiDatabase2Line,
-  RiExchangeLine,
   RiFileDownloadLine,
   RiFileWarningLine,
   RiFolder2Line,
@@ -180,11 +180,6 @@ const MENU_PPABP = [
     Ikon: RiScalesLine,
   },
   {
-    href: "/ppabp/rekonsiliasi",
-    label: "Rekonsiliasi",
-    Ikon: RiExchangeLine,
-  },
-  {
     href: "/ppabp/adk",
     label: "Export ADK",
     Ikon: RiFileDownloadLine,
@@ -263,7 +258,7 @@ const MENU_PIMPINAN = [
     label: "Lembur",
     Ikon: FaClock,
     anak: [
-      { href: "/pimpinan/lembur", label: "Pemantauan" },
+      { href: "/pimpinan/lembur", label: "Monitoring" },
       { href: "/kepala-tim", label: "Perintah Lembur" },
     ],
   },
@@ -390,17 +385,20 @@ export function AppShell({
         </span>
       </div>
 
-      {open && (
-        <div
-          className="fixed inset-0 z-40 bg-black/40 md:hidden"
-          onClick={() => setOpen(false)}
-        />
-      )}
+      {/* Latar selalu dirender lalu dipudarkan, sama dengan panel Kabar -
+          dipasang/dicabut membuatnya muncul mendadak. */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-300 ease-out md:hidden ${
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        onClick={() => setOpen(false)}
+      />
 
       <aside
         data-sidebar
-        className={`fixed inset-y-0 left-0 z-50 flex w-[264px] -translate-x-full flex-col border-r border-nav-line bg-nav-bg text-nav-text transition-transform duration-200 print:hidden ${
-          open ? "translate-x-0" : ""
+        className={`fixed inset-y-0 left-0 z-50 flex w-[264px] -translate-x-full flex-col border-r border-nav-line bg-nav-bg text-nav-text transition-transform print:hidden motion-reduce:transition-none ${
+          open ? "translate-x-0 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" : "duration-200 ease-in"
         } md:sticky md:top-0 md:h-screen md:translate-x-0 ${
           // Diciutkan = MENYUSUT jadi rel ikon, BUKAN menghilang.
           //
@@ -617,7 +615,9 @@ export function AppShell({
           kolom grid sendiri (68px), jadi isi halaman tidak pernah tertimpa.
           Dulu perlu, karena sidebar yang diciutkan benar-benar hilang dan
           tombol pemunculnya mengambang di atas judul halaman. */}
-      <div className="min-w-0">
+      {/* isi-halaman: tiap <main> yang baru terpasang (pindah halaman, atau
+          kerangka berganti isi) muncul memudar - lihat globals.css. */}
+      <div className="isi-halaman min-w-0">
         <PenandaMasukSso nama={account.nama} />
         {children}
       </div>
@@ -630,6 +630,9 @@ export function AppShell({
       <Suspense fallback={null}>
         <BarProgresNavigasi />
       </Suspense>
+
+      {/* Tirai pindah halaman (wipe navy + zoom isi). Hanya saat path berubah. */}
+      <TiraiHalaman />
 
       {/* Panel kanan Notifikasi & Aktivitas - tombolnya mengambang di kanan
           atas, panelnya tertutup sampai diklik. PEGAWAI tidak dapat: ditolak

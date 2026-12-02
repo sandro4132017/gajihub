@@ -210,3 +210,16 @@ describe("pagar entitas AuditTrail", () => {
     }
   });
 });
+
+describe("perintah lembur: ubah & batal (2026-12-01)", () => {
+  const jelas = (aksi: string, dataSesudah: Record<string, unknown>) =>
+    jelaskanAudit({ entitas: "perintah_lembur", aksi, entitasId: "pl-1", dataAman: ambilDataAman(dataSesudah) });
+
+  it("UBAH, BATAL beralasan, dan UPDATE lama (jalur TTE) tetap terbedakan", () => {
+    expect(jelas("UPDATE", { jenis: "UBAH", tanggal: "2026-12-10" }).teks).toMatch(/^Mengubah perintah lembur/);
+    const batal = jelas("DELETE", { jenis: "BATAL", tanggal: "2026-12-10", alasan: "Rapat ditunda" });
+    expect(batal.teks).toMatch(/^Membatalkan perintah lembur/);
+    expect(batal.teks).toContain("alasan: Rapat ditunda");
+    expect(jelas("UPDATE", { tanggal: "2026-12-10" }).teks).toMatch(/ditandatangani tetapi tidak berlaku/);
+  });
+});

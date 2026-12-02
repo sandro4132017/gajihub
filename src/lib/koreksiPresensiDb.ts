@@ -1,17 +1,27 @@
 // Pemeriksaan basis data yang dipakai kedua jalur koreksi jam presensi.
 
 import { prisma } from "./prisma";
-import { statusUnit } from "../business-logic/pengirimanUnit";
+import { barisKomponen, statusUnit, terkunciApaPun, type KomponenKirim } from "../business-logic/pengirimanUnit";
 import { periodeDariTanggal } from "../business-logic/koreksiPresensi";
 
 /**
- * Apakah rekap unit pada periode TANGGAL yang dikoreksi sudah terkirim
- * (terkunci). Periode diturunkan dari tanggal, bukan dari input form.
+ * Apakah rekap unit pada periode TANGGAL itu sudah terkirim (terkunci).
+ * Periode diturunkan dari tanggal, bukan dari input form.
+ *
+ * `komponen`: "APA_PUN" (bawaan) = terkunci kalau komponen mana pun sudah
+ * terkirim - dipakai untuk koreksi presensi, karena presensi membentuk Tukin
+ * DAN uang makan (keputusan user 2026-12-01). Komponen tertentu = hanya
+ * kiriman komponen itu yang dihitung (mis. koreksi total uang lembur ->
+ * UANG_MAKAN).
  */
-export async function rekapUnitTerkunciUntukTanggal(satuanKerja: string, tanggal: Date): Promise<boolean> {
+export async function rekapUnitTerkunciUntukTanggal(
+  satuanKerja: string,
+  tanggal: Date,
+  komponen: KomponenKirim | "APA_PUN" = "APA_PUN"
+): Promise<boolean> {
   const { bulan, tahun } = periodeDariTanggal(tanggal);
-  const pengiriman = await prisma.pengirimanUnit.findUnique({
-    where: { satuanKerja_periodeBulan_periodeTahun: { satuanKerja, periodeBulan: bulan, periodeTahun: tahun } },
+  const baris = await prisma.pengirimanUnit.findMany({
+    where: { satuanKerja, periodeBulan: bulan, periodeTahun: tahun },
   });
-  return statusUnit(pengiriman).terkunci;
+  return komponen === "APA_PUN" ? terkunciApaPun(baris) : statusUnit(barisKomponen(baris, komponen)).terkunci;
 }

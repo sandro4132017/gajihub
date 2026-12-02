@@ -5,7 +5,7 @@ import { catatGalat, pesanGalatAwam } from "../../../../lib/koneksi/galatSumber"
 export const dynamic = "force-dynamic";
 
 // Daftar putih eksplisit: field di luar ini dibuang sebelum sampai ke aksi.
-const FIELD_KEMBALIKAN = ["satuanKerja", "bulan", "tahun", "alasan"] as const;
+const FIELD_KEMBALIKAN = ["satuanKerja", "bulan", "tahun", "alasan", "komponen"] as const;
 
 /**
  * POST /api/ppabp/kembalikan-rekap - PPABP membuka kembali rekap unit (alasan wajib, dicek aksi).

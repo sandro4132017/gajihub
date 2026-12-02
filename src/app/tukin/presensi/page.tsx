@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../lib/prisma";
@@ -117,21 +118,46 @@ export default async function PresensiTukinPage({
   // barisnya sedikit.
   const awalPeriode = new Date(Date.UTC(periodeTahun, periodeBulan - 1, 1));
   const akhirPeriode = new Date(Date.UTC(periodeTahun, periodeBulan, 1));
-  const koreksiPeriode = await prisma.koreksiPresensiHarian.findMany({
-    where: {
-      tanggal: { gte: awalPeriode, lt: akhirPeriode },
-      ...(satkerEfektif ? { pegawai: { satuanKerja: satkerEfektif } } : {}),
-    },
-    select: {
-      pegawaiId: true,
-      dikoreksiPada: true,
-      jamMasuk: true,
-      jamKeluar: true,
-      buktiRef: true,
-      buktiRefKeluar: true,
-      pegawai: { select: { satuanKerja: true } },
-    },
-  });
+  const filterPegawai: Prisma.PegawaiWhereInput = {};
+  if (satkerEfektif) filterPegawai.satuanKerja = satkerEfektif;
+  if (q?.trim()) {
+    filterPegawai.OR = [{ nama: { contains: q.trim(), mode: "insensitive" } }, { nip: { contains: q.trim() } }];
+  }
+
+  const where: Prisma.RekapPresensiPeriodeWhereInput = {
+    periodeBulan,
+    periodeTahun,
+    ...(Object.keys(filterPegawai).length > 0 ? { pegawai: filterPegawai } : {}),
+  };
+
+  // Query berikut saling lepas (hanya bergantung pada periode & unit), jadi
+  // dijalankan BERSAMAAN - dulu enam round-trip berurutan.
+  //
+  // Jumlah baris dihitung di sini supaya paginasi tahu total halamannya;
+  // sesudah itu yang ditarik dari database HANYA satu halaman (skip/take),
+  // bukan ribuan baris yang lalu dipotong di memori.
+  const rentangPeriode = { gte: awalPeriode, lt: akhirPeriode };
+  const [koreksiPeriode, sumberData, jumlahLiburPeriode, jumlahKendalaPeriode, jumlahBaris] = await Promise.all([
+    prisma.koreksiPresensiHarian.findMany({
+      where: {
+        tanggal: { gte: awalPeriode, lt: akhirPeriode },
+        ...(satkerEfektif ? { pegawai: { satuanKerja: satkerEfektif } } : {}),
+      },
+      select: {
+        pegawaiId: true,
+        dikoreksiPada: true,
+        jamMasuk: true,
+        jamKeluar: true,
+        buktiRef: true,
+        buktiRefKeluar: true,
+        pegawai: { select: { satuanKerja: true } },
+      },
+    }),
+    ambilSumberData({ satuanKerja: satkerEfektif, periodeBulan, periodeTahun }),
+    prisma.hariLiburNasional.count({ where: { tanggal: rentangPeriode } }),
+    prisma.kendalaEpresensi.count({ where: { tanggal: rentangPeriode } }),
+    prisma.rekapPresensiPeriode.count({ where }),
+  ]);
   // Pengawasan PPABP/ADMIN: berapa koreksi jam per unit pada periode ini dan
   // berapa yang tanpa bukti (jam masuk/pulang diubah tetapi sisi itu tanpa berkas). Kasubag TU
   // tidak memerlukannya - ia hanya melihat unitnya sendiri.
@@ -167,41 +193,6 @@ export default async function PresensiTukinPage({
     return !ditarik || k.dikoreksiPada > ditarik;
   }).length;
 
-  const sumberData = await ambilSumberData({ satuanKerja: satkerEfektif, periodeBulan, periodeTahun });
-
-  const filterPegawai: Prisma.PegawaiWhereInput = {};
-  if (satkerEfektif) filterPegawai.satuanKerja = satkerEfektif;
-  if (q?.trim()) {
-    filterPegawai.OR = [{ nama: { contains: q.trim(), mode: "insensitive" } }, { nip: { contains: q.trim() } }];
-  }
-
-  const where: Prisma.RekapPresensiPeriodeWhereInput = {
-    periodeBulan,
-    periodeTahun,
-    ...(Object.keys(filterPegawai).length > 0 ? { pegawai: filterPegawai } : {}),
-  };
-
-  const jumlahLiburPeriode = await prisma.hariLiburNasional.count({
-    where: {
-      tanggal: {
-        gte: new Date(Date.UTC(periodeTahun, periodeBulan - 1, 1)),
-        lt: new Date(Date.UTC(periodeTahun, periodeBulan, 1)),
-      },
-    },
-  });
-  const jumlahKendalaPeriode = await prisma.kendalaEpresensi.count({
-    where: {
-      tanggal: {
-        gte: new Date(Date.UTC(periodeTahun, periodeBulan - 1, 1)),
-        lt: new Date(Date.UTC(periodeTahun, periodeBulan, 1)),
-      },
-    },
-  });
-
-  // Jumlah baris dihitung DULU supaya paginasi tahu total halamannya; sesudah
-  // itu yang ditarik dari database HANYA satu halaman (skip/take), bukan
-  // ribuan baris yang lalu dipotong di memori.
-  const jumlahBaris = await prisma.rekapPresensiPeriode.count({ where });
   const paginasi = hitungPaginasi(jumlahBaris, hal, per);
 
   // Filter yang sedang berlaku WAJIB ikut terbawa saat pindah halaman -
@@ -224,11 +215,7 @@ export default async function PresensiTukinPage({
     // Daftar untuk dropdown - cuma diambil kalau memang ada yang bisa memilih.
     satkerWajib
       ? Promise.resolve([] as { satuanKerja: string }[])
-      : prisma.pegawai.findMany({
-          distinct: ["satuanKerja"],
-          select: { satuanKerja: true },
-          orderBy: { satuanKerja: "asc" },
-        }),
+      : daftarSatuanKerja(),
   ]);
 
   // Rincian cuti per JENIS untuk pop up angka cuti. Rekap bulanan hanya

@@ -70,6 +70,10 @@ export function resolvePeriode(
 
 // --- Pengambil daftar periode per jenis data (I/O, bukan pure) ---
 //
+// GROUP BY di database (`groupBy`), BUKAN `findMany({ distinct })`: di Prisma 5
+// distinct menarik SEMUA baris tabel (~5.000 per bulan, terus bertambah) lalu
+// membuang duplikatnya di Node, hanya untuk belasan pasangan periode.
+//
 // Masing-masing halaman bertanya ke tabel yang memang jadi isi halaman itu.
 // Sengaja TIDAK disatukan jadi satu "periode terbaru" global: /tukin/presensi
 // punya data untuk 8 periode sementara kalkulasi cuma 2, dan memakai angka yang
@@ -77,9 +81,8 @@ export function resolvePeriode(
 
 /** Periode yang punya rekap presensi (opsional: cuma untuk satu satuan kerja). */
 export async function periodePunyaRekapPresensi(satuanKerja?: string): Promise<Periode[]> {
-  const rows = await prisma.rekapPresensiPeriode.findMany({
-    distinct: ["periodeBulan", "periodeTahun"],
-    select: { periodeBulan: true, periodeTahun: true },
+  const rows = await prisma.rekapPresensiPeriode.groupBy({
+    by: ["periodeBulan", "periodeTahun"],
     where: { pegawai: satuanKerja ? { satuanKerja, ...pegawaiBukanUji(satuanKerja) } : pegawaiBukanUji() },
   });
   return rows.map((r) => ({ bulan: r.periodeBulan, tahun: r.periodeTahun }));
@@ -106,9 +109,8 @@ export async function periodePunyaPresensiHarian(pegawaiId: string): Promise<Per
  * terbaru yang benar-benar bisa dihitung.
  */
 export async function periodePunyaPredikatKinerja(satuanKerja?: string): Promise<Periode[]> {
-  const rows = await prisma.predikatKinerja.findMany({
-    distinct: ["periodeBulan", "periodeTahun"],
-    select: { periodeBulan: true, periodeTahun: true },
+  const rows = await prisma.predikatKinerja.groupBy({
+    by: ["periodeBulan", "periodeTahun"],
     where: { pegawai: satuanKerja ? { satuanKerja, ...pegawaiBukanUji(satuanKerja) } : pegawaiBukanUji() },
   });
   return rows.map((r) => ({ bulan: r.periodeBulan, tahun: r.periodeTahun }));
@@ -124,9 +126,8 @@ export async function periodePunyaPredikatKinerja(satuanKerja?: string): Promise
  * periode yang belum punya satu baris lembur pun.
  */
 export async function periodePunyaUangLembur(): Promise<Periode[]> {
-  const rows = await prisma.uangLembur.findMany({
-    distinct: ["periodeBulan", "periodeTahun"],
-    select: { periodeBulan: true, periodeTahun: true },
+  const rows = await prisma.uangLembur.groupBy({
+    by: ["periodeBulan", "periodeTahun"],
     where: { pegawai: pegawaiBukanUji() },
   });
   return rows.map((r) => ({ bulan: r.periodeBulan, tahun: r.periodeTahun }));
@@ -134,9 +135,8 @@ export async function periodePunyaUangLembur(): Promise<Periode[]> {
 
 /** Periode yang punya kalkulasi Uang Makan - dipakai halaman /uang-makan. */
 export async function periodePunyaUangMakan(): Promise<Periode[]> {
-  const rows = await prisma.uangMakan.findMany({
-    distinct: ["periodeBulan", "periodeTahun"],
-    select: { periodeBulan: true, periodeTahun: true },
+  const rows = await prisma.uangMakan.groupBy({
+    by: ["periodeBulan", "periodeTahun"],
     where: { pegawai: pegawaiBukanUji() },
   });
   return rows.map((r) => ({ bulan: r.periodeBulan, tahun: r.periodeTahun }));
@@ -144,9 +144,8 @@ export async function periodePunyaUangMakan(): Promise<Periode[]> {
 
 /** Periode yang punya kalkulasi Tukin - dipakai halaman export ADK. */
 export async function periodePunyaTukin(): Promise<Periode[]> {
-  const rows = await prisma.tukinCalculation.findMany({
-    distinct: ["periodeBulan", "periodeTahun"],
-    select: { periodeBulan: true, periodeTahun: true },
+  const rows = await prisma.tukinCalculation.groupBy({
+    by: ["periodeBulan", "periodeTahun"],
     where: { pegawai: pegawaiBukanUji() },
   });
   return rows.map((r) => ({ bulan: r.periodeBulan, tahun: r.periodeTahun }));

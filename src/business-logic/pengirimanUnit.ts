@@ -12,8 +12,13 @@
 // tercatat 278 baris ApprovalLog untuk 47 pegawai, siklusnya terulang tiga
 // kali.
 //
-// Yang baru: SATU keputusan per unit per periode. Kasubag TU menekan Kirim
-// ketika dia yakin, dan sejak itu angkanya terkunci.
+// Yang baru: SATU keputusan per unit per periode PER KOMPONEN. Kasubag TU
+// menekan Kirim ketika dia yakin, dan sejak itu angka komponen itu terkunci.
+//
+// PER KOMPONEN (keputusan user 2026-12-01): TUKIN dan UANG_MAKAN (menaungi
+// juga Uang Lembur) dikirim terpisah, karena predikat kinerja hanya dipakai
+// Tukin - uang makan tidak boleh ikut menunggunya. Presensi terkunci begitu
+// komponen MANA PUN terkirim (lihat `terkunciApaPun`).
 // ============================================================================
 
 import { alasanTteBelumLengkap, ringkasSyaratTte, type MasukanSyaratTte } from "./sptjmUnit";
@@ -26,6 +31,85 @@ export interface BarisPengiriman {
 }
 
 export type KeadaanPengiriman = "BELUM_KIRIM" | "TERKIRIM" | "DIKEMBALIKAN";
+
+// ---------------------------------------------------------------------------
+// KOMPONEN KIRIMAN
+// ---------------------------------------------------------------------------
+
+export type KomponenKirim = "TUKIN" | "UANG_MAKAN";
+
+/** Urutan tampil: Uang Makan dulu, karena biasanya siap lebih dulu. */
+export const KOMPONEN_KIRIM: readonly KomponenKirim[] = ["UANG_MAKAN", "TUKIN"];
+
+export const LABEL_KOMPONEN_KIRIM: Record<KomponenKirim, string> = {
+  TUKIN: "Tukin",
+  UANG_MAKAN: "Uang Makan & Lembur",
+};
+
+/** Whitelist untuk nilai dari form - jangan percaya string mentah. */
+export function adalahKomponenKirim(x: unknown): x is KomponenKirim {
+  return x === "TUKIN" || x === "UANG_MAKAN";
+}
+
+/** Baris PengirimanUnit beserta komponennya. */
+export interface BarisPengirimanKomponen extends BarisPengiriman {
+  komponen: string;
+}
+
+/** Baris milik satu komponen, atau `null` kalau komponen itu belum pernah dikirim. */
+export function barisKomponen<T extends BarisPengirimanKomponen>(
+  baris: readonly T[],
+  komponen: KomponenKirim
+): T | null {
+  return baris.find((b) => b.komponen === komponen) ?? null;
+}
+
+/** Status tiap komponen dari baris (unit, periode) yang dibaca dari database. */
+export function statusPerKomponen(baris: readonly BarisPengirimanKomponen[]): Record<KomponenKirim, StatusUnit> {
+  return {
+    TUKIN: statusUnit(barisKomponen(baris, "TUKIN")),
+    UANG_MAKAN: statusUnit(barisKomponen(baris, "UANG_MAKAN")),
+  };
+}
+
+/**
+ * Terkunci kalau komponen MANA PUN sudah terkirim. Dipakai untuk hal yang
+ * membentuk KEDUA komponen - presensi dan pengecualian pegawai: mengubahnya
+ * setelah salah satu komponen terkirim membuat angka terkirim berbeda dari
+ * faktanya tanpa ada yang tahu (keputusan user 2026-12-01).
+ */
+export function terkunciApaPun(baris: readonly BarisPengirimanKomponen[]): boolean {
+  return baris.some((b) => statusUnit(b).terkunci);
+}
+
+/**
+ * Satu baris wakil untuk tampilan yang hanya punya satu chip per unit
+ * (papan progres, dashboard). Urutan prioritas: ada yang DIKEMBALIKAN ->
+ * baris itu (perlu tindakan); ada komponen yang BELUM dikirim -> `null`
+ * (belum kirim); semua TERKIRIM -> kiriman paling akhir.
+ */
+export function barisWakil<T extends BarisPengirimanKomponen>(baris: readonly T[]): T | null {
+  // Urutan tetap (KOMPONEN_KIRIM), bukan urutan baris dari database.
+  for (const k of KOMPONEN_KIRIM) {
+    const b = barisKomponen(baris, k);
+    if (b && b.status !== "TERKIRIM") return b;
+  }
+  if (KOMPONEN_KIRIM.some((k) => !barisKomponen(baris, k))) return null;
+  const waktu = (b: T) => (b.dikirimPada instanceof Date ? b.dikirimPada.getTime() : 0);
+  return [...baris].sort((a, b) => waktu(b) - waktu(a))[0] ?? null;
+}
+
+/** Kelompokkan baris per kunci (mis. satker, atau `bulan|tahun`). */
+export function kelompokkanBaris<T>(baris: readonly T[], kunci: (b: T) => string): Map<string, T[]> {
+  const peta = new Map<string, T[]>();
+  for (const b of baris) {
+    const k = kunci(b);
+    const ada = peta.get(k);
+    if (ada) ada.push(b);
+    else peta.set(k, [b]);
+  }
+  return peta;
+}
 
 export interface StatusUnit {
   keadaan: KeadaanPengiriman;
@@ -114,6 +198,22 @@ export const TABEL_KALKULASI: readonly JenisTabelKalkulasi[] = [
  */
 export const TABEL_WAJIB_DIVERIFIKASI: readonly JenisTabelKalkulasi[] = [];
 
+/**
+ * Komponen kiriman pemilik tiap tabel periksa. PERUBAHAN_PEGAWAI ikut Tukin
+ * (kelas jabatan & status adalah bahan Tukin); Jam Lembur ikut Uang Makan.
+ */
+export const KOMPONEN_TABEL: Record<JenisTabelKalkulasi, KomponenKirim> = {
+  PERUBAHAN_PEGAWAI: "TUKIN",
+  TUKIN: "TUKIN",
+  UANG_MAKAN: "UANG_MAKAN",
+  UANG_LEMBUR: "UANG_MAKAN",
+};
+
+export const TABEL_PER_KOMPONEN: Record<KomponenKirim, readonly JenisTabelKalkulasi[]> = {
+  TUKIN: ["PERUBAHAN_PEGAWAI", "TUKIN"],
+  UANG_MAKAN: ["UANG_MAKAN", "UANG_LEMBUR"],
+};
+
 export const LABEL_TABEL_KALKULASI: Record<JenisTabelKalkulasi, string> = {
   PERUBAHAN_PEGAWAI: "Daftar Perubahan Data Pegawai",
   TUKIN: "Tabel Tukin",
@@ -152,6 +252,8 @@ export interface KesiapanKirim {
    * jalan; gerbang di server (kirimRekapUnitAction) WAJIB mengisinya.
    */
   sptjm?: MasukanSyaratTte;
+  /** Komponen yang akan dikirim - hanya untuk bunyi pesan. */
+  komponen?: KomponenKirim;
 }
 
 export interface HasilCekKirim {
@@ -174,8 +276,14 @@ export interface HasilCekKirim {
  * dan bukan dijalankan otomatis.
  */
 export function cekBolehKirim(k: KesiapanKirim, status: StatusUnit): HasilCekKirim {
+  const label = k.komponen ? LABEL_KOMPONEN_KIRIM[k.komponen] : null;
   if (status.terkunci) {
-    return { boleh: false, alasan: "Rekap periode ini sudah dikirim dan sedang dikunci di PPABP." };
+    return {
+      boleh: false,
+      alasan: label
+        ? `Rekap ${label} periode ini sudah dikirim dan sedang dikunci di PPABP.`
+        : "Rekap periode ini sudah dikirim dan sedang dikunci di PPABP.",
+    };
   }
   if (k.totalPegawai <= 0) {
     return { boleh: false, alasan: "Tidak ada pegawai aktif di unit ini pada periode tersebut." };
@@ -184,7 +292,7 @@ export function cekBolehKirim(k: KesiapanKirim, status: StatusUnit): HasilCekKir
     const kurang = k.totalPegawai - k.jumlahKalkulasi;
     return {
       boleh: false,
-      alasan: `${kurang} dari ${k.totalPegawai} pegawai belum punya hasil kalkulasi. Jalankan kalkulasi dulu - kiriman yang sudah terkunci tidak bisa ditambahi.`,
+      alasan: `${kurang} dari ${k.totalPegawai} pegawai belum punya hasil kalkulasi${label ? ` ${label}` : ""}. Jalankan kalkulasi dulu - kiriman yang sudah terkunci tidak bisa ditambahi.`,
     };
   }
   // PUNYA BARIS TUKIN TIDAK SAMA DENGAN SIAP KIRIM.
@@ -196,7 +304,7 @@ export function cekBolehKirim(k: KesiapanKirim, status: StatusUnit): HasilCekKir
   if ((k.jumlahBasi ?? 0) > 0) {
     return {
       boleh: false,
-      alasan: `${k.jumlahBasi} pegawai angkanya sudah basi - sumbernya berubah atau dihapus setelah Tukin dihitung. Tekan Hitung sekarang dulu; kiriman yang terkunci tidak bisa diperbaiki sendiri.`,
+      alasan: `${k.jumlahBasi} pegawai angkanya sudah basi - sumbernya berubah atau dihapus setelah ${label ?? "Tukin"} dihitung. Hitung ulang dulu; kiriman yang terkunci tidak bisa diperbaiki sendiri.`,
     };
   }
   // VERIFIKASI DITAGIH PALING AKHIR, sesudah seluruh syarat data terpenuhi.

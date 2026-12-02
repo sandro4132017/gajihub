@@ -29,7 +29,14 @@ vi.mock("@/auth/getSessionAccount", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     pegawai: { findUnique: m.pegawaiFind },
-    pengirimanUnit: { findUnique: m.pengirimanFind },
+    pengirimanUnit: {
+    findUnique: m.pengirimanFind,
+    findMany: async (a: unknown) => {
+      // Baris lama = kiriman SEMUA komponen (sama dengan migrasi 2026-12-01).
+      const r = await m.pengirimanFind(a);
+      return r ? [{ komponen: "TUKIN", ...r }, { komponen: "UANG_MAKAN", ...r }] : [];
+    },
+  },
     koreksiPresensiHarian: { findUnique: m.koreksiFindUnique },
     presensiHarian: { findUnique: m.presensiFindUnique },
     $transaction: m.transaksi,
@@ -127,7 +134,7 @@ describe("koreksiJamLemburHarianAction", () => {
     // Form berpura-pura periode Januari 2020; tanggalnya Juni 2026.
     const res = await koreksiJamLemburHarianAction({}, form({ periodeBulan: "1", periodeTahun: "2020" }));
     expect(res.error).toMatch(/terkunci/i);
-    expect(m.pengirimanFind.mock.calls[0][0].where.satuanKerja_periodeBulan_periodeTahun).toEqual({
+    expect(m.pengirimanFind.mock.calls[0][0].where).toEqual({
       satuanKerja: UNIT,
       periodeBulan: 6,
       periodeTahun: 2026,
@@ -247,7 +254,7 @@ describe("hapusKoreksiJamLemburHarianAction", () => {
     m.pengirimanFind.mockResolvedValue({ status: "TERKIRIM", dikirimPada: new Date(), alasanKembali: null });
     const res = await hapusKoreksiJamLemburHarianAction({}, fdHapus({ periodeBulan: "1", periodeTahun: "2020" }));
     expect(res.error).toMatch(/terkunci/i);
-    expect(m.pengirimanFind.mock.calls[0][0].where.satuanKerja_periodeBulan_periodeTahun).toEqual({
+    expect(m.pengirimanFind.mock.calls[0][0].where).toEqual({
       satuanKerja: UNIT,
       periodeBulan: 6,
       periodeTahun: 2026,

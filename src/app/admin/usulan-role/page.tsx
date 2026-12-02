@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount } from "../../../auth/getSessionAccount";
 import { canEksekusiPerubahanRole, type AuthUser } from "../../../auth/permissions";
@@ -23,7 +24,7 @@ export default async function EksekusiUsulanRolePage() {
       include: { user: true, diusulkanOleh: true, diputuskanOleh: true },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
+    daftarSatuanKerja(),
   ]);
   const satuanKerjaList = satuanKerjaRows.map((r) => r.satuanKerja);
 

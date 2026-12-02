@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount } from "../../../auth/getSessionAccount";
@@ -23,11 +24,7 @@ export default async function OsdmaBandingPage({
     return <AksesDitolak pesan="Peran kamu tidak berwenang memberikan approval final banding." />;
   }
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(authUser, satuanKerjaRows.map((r) => r.satuanKerja));
 
   // OSDMA memproses banding yang sudah lolos jenjang 1 (status: MENUNGGU_APPROVAL_FINAL, DISETUJUI, DITOLAK)

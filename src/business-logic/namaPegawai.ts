@@ -35,6 +35,9 @@ export interface SumberNamaPegawai {
  *
  * Apostrof SENGAJA tidak memicu kapital: bentuk yang lazim di nama Indonesia
  * adalah "Nur'aini", bukan "Nur'Aini".
+ *
+ * Titik MEMICU kapital: singkatan tanpa spasi lazim di SIAP ("M.SATRIO",
+ * "P.C.H."), dan "M.satrio" jelas salah tulis (perbaikan 2026-12-01).
  */
 export function judulkanNama(nama: string): string {
   const bersih = nama.replace(/\s+/g, " ").trim();
@@ -44,7 +47,7 @@ export function judulkanNama(nama: string): string {
   return bersih
     .toLowerCase()
     .replace(
-      /(^|[\s-])([a-z])/g,
+      /(^|[\s.-])([a-z])/g,
       (_, pemisah: string, huruf: string) => pemisah + huruf.toUpperCase()
     );
 }

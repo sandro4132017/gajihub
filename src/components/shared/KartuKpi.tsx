@@ -70,7 +70,7 @@ export function KartuBercahaya({
   return (
     <div
       className={`gj-masuk relative flex h-full flex-col justify-between rounded-2xl border border-line bg-surface p-5 shadow-xs transition hover:shadow-sm ${kelas}`}
-      style={{ animationDelay: `${tundaMs}ms` }}
+      style={{ animationDelay: `calc(${tundaMs}ms * var(--tempo))` }}
     >
       {/* `aria-hidden` + pointer-events-none: lapisan ini murni rupa. */}
       <div

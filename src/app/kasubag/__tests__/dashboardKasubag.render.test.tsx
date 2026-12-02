@@ -133,17 +133,20 @@ function siapkan(opsi: Opsi = {}) {
   palsu.banding.count.mockResolvedValue(banding);
   palsu.skKgb.count.mockResolvedValue(3);
   palsu.skHukumanDisiplin.count.mockResolvedValue(1);
-  palsu.pengirimanUnit.findUnique.mockResolvedValue(
-    kirim
-      ? {
-          status: kirim.status,
-          dikirimPada: SESUDAH,
-          alasanKembali: kirim.alasanKembali ?? null,
-          dikembalikanPada: kirim.dikembalikanPada ?? null,
-        }
-      : null
+  // Kiriman per komponen: periode terpilih = kedua komponen dengan keadaan
+  // yang sama; riwayat lintas periode dibiarkan kosong.
+  const barisPeriodeIni = kirim
+    ? (["TUKIN", "UANG_MAKAN"] as const).map((komponen) => ({
+        komponen,
+        status: kirim.status,
+        dikirimPada: SESUDAH,
+        alasanKembali: kirim.alasanKembali ?? null,
+        dikembalikanPada: kirim.dikembalikanPada ?? null,
+      }))
+    : [];
+  palsu.pengirimanUnit.findMany.mockImplementation(async (a: { where: Record<string, unknown> }) =>
+    "periodeBulan" in a.where ? barisPeriodeIni : []
   );
-  palsu.pengirimanUnit.findMany.mockResolvedValue([]);
   palsu.rekapPresensiPeriode.findMany.mockResolvedValue(kosong ? [] : [PERIODE]);
   palsu.dokumenTte.findMany.mockResolvedValue([]);
 }
@@ -159,6 +162,15 @@ import { TABEL_WAJIB_DIVERIFIKASI } from "../../../business-logic/pengirimanUnit
 const SEMUA_TABEL = [...TABEL_WAJIB_DIVERIFIKASI] as string[];
 
 beforeEach(() => {
+  // Daftar satuan kerja & daftar periode kini memakai GROUP BY (lihat
+  // src/lib/daftarSatuanKerja.ts, periodeDefault.ts); mock-nya meneruskan ke
+  // findMany({ distinct }) palsu yang sudah ada, jadi isi data uji tidak berubah.
+  (palsu.pegawai as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.pegawai.findMany({ ...arg, distinct: arg.by } as never)
+  );
+  (palsu.rekapPresensiPeriode as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.rekapPresensiPeriode.findMany({ ...arg, distinct: arg.by } as never)
+  );
   vi.clearAllMocks();
   izin.export = true;
   siapkan();

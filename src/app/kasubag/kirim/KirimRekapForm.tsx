@@ -8,6 +8,7 @@ import type { KirimFormState } from "./actions";
 import { Modal } from "../../../components/feedback/Modal";
 import { kirimAksiJson } from "../../../lib/koneksi/jawabanAksi";
 import { labelTombolKirim, type ButirChecklist } from "../../../business-logic/tahapKalkulasiUnit";
+import { LABEL_KOMPONEN_KIRIM, type KomponenKirim } from "../../../business-logic/pengirimanUnit";
 
 const INITIAL_STATE: KirimFormState & { tidakPasti?: boolean } = {};
 
@@ -23,6 +24,7 @@ export const TEKS_PERNYATAAN_KIRIM =
  * syarat sendiri; ia hanya menampilkan dan menahan tombolnya.
  */
 export function KirimRekapForm({
+  komponen,
   periodeBulan,
   periodeTahun,
   satuanKerja,
@@ -33,6 +35,8 @@ export function KirimRekapForm({
   alasanKembali,
   terkunci,
 }: {
+  /** Kiriman per komponen (keputusan user 2026-12-01). */
+  komponen: KomponenKirim;
   periodeBulan: number;
   periodeTahun: number;
   satuanKerja: string;
@@ -65,6 +69,7 @@ export function KirimRekapForm({
     setPending(true);
     try {
       const jawaban = await kirimAksiJson("/api/kasubag/kirim", {
+        komponen,
         bulan: periodeBulan,
         tahun: periodeTahun,
         pernyataan: String(data.get("pernyataan") ?? ""),
@@ -103,7 +108,7 @@ export function KirimRekapForm({
       <Modal
         terbuka={!!state.success && !notifTertutup}
         nada="sukses"
-        judul="Rekap berhasil dikirim ke PPABP"
+        judul={`Rekap ${LABEL_KOMPONEN_KIRIM[komponen]} berhasil dikirim ke PPABP`}
         onTutup={tutupNotif}
         aksi={
           <button type="button" onClick={tutupNotif} className="btn btn-primary btn-sm">
@@ -116,7 +121,7 @@ export function KirimRekapForm({
           <strong className="text-ink">
             {periodeBulan}/{periodeTahun}
           </strong>{" "}
-          sudah terkirim, dan kalkulasinya sekarang terkunci.
+          sudah terkirim ({LABEL_KOMPONEN_KIRIM[komponen]}), dan kalkulasinya sekarang terkunci.
         </p>
         <p className="mt-2">
           Periode ini tidak bisa dihitung ulang atau disunting lagi. Kalau ada yang keliru, hubungi PPABP
@@ -127,7 +132,7 @@ export function KirimRekapForm({
       <Modal
         terbuka={!!state.error && !notifTertutup}
         nada="bahaya"
-        judul="Rekap belum bisa dikirim"
+        judul={`Rekap ${LABEL_KOMPONEN_KIRIM[komponen]} belum bisa dikirim`}
         onTutup={tutupNotif}
         aksi={
           <button type="button" onClick={tutupNotif} className="btn btn-ghost btn-sm">
@@ -155,7 +160,7 @@ export function KirimRekapForm({
           `return` pada syarat PERTAMA yang gagal, jadi tanpa daftar ini orang
           membereskan satu alasan lalu menemukan alasan kedua yang sejak awal
           sudah ada. */}
-      <ol className="space-y-2" aria-label="Syarat pengiriman">
+      <ol className="space-y-2" aria-label={`Syarat pengiriman ${LABEL_KOMPONEN_KIRIM[komponen]}`}>
         {checklist.map((b, i) => (
           <Syarat key={b.kunci} nomor={i + 1} butir={b} />
         ))}
@@ -183,11 +188,11 @@ export function KirimRekapForm({
           `alasanTertahan` tetap dipakai untuk mematikan tombol Kirim. */}
 
       <form onSubmit={kirim} className="mt-auto pt-4">
-        <label className="block text-xs font-medium text-ink-2" htmlFor="catatan-kirim">
+        <label className="block text-xs font-medium text-ink-2" htmlFor={`catatan-kirim-${komponen}`}>
           Catatan Pengiriman ke PPABP <span className="font-normal text-muted">(Opsional)</span>
         </label>
         <textarea
-          id="catatan-kirim"
+          id={`catatan-kirim-${komponen}`}
           name="catatan"
           rows={2}
           placeholder="Tambahkan catatan jika ada keterangan khusus untuk PPABP..."
@@ -231,7 +236,7 @@ export function KirimRekapForm({
         <Modal
           terbuka={konfirmasiTerbuka}
           nada="netral"
-          judul={`Kirim rekap ${satuanKerja} ke PPABP?`}
+          judul={`Kirim rekap ${LABEL_KOMPONEN_KIRIM[komponen]} ${satuanKerja} ke PPABP?`}
           // Tidak bisa ditutup selagi permintaannya berjalan: menutup dialog di
           // tengah pengiriman membuat orang mengira kirimannya batal, padahal
           // servernya tetap memprosesnya.

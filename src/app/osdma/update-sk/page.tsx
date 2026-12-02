@@ -7,7 +7,7 @@ import { UpdateSkForm } from "./UpdateSkForm";
 import { PencarianDebounce } from "../../../components/forms/PencarianDebounce";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
 import { GrDocumentUser } from "react-icons/gr";
-import { FiArrowLeft, FiSearch, FiCheckCircle, FiUserCheck, FiRotateCcw, FiArrowRight } from "react-icons/fi";
+import { FiSearch, FiCheckCircle, FiUserCheck, FiRotateCcw, FiArrowRight } from "react-icons/fi";
 
 export const dynamic = "force-dynamic";
 
@@ -42,13 +42,6 @@ export default async function OsdmaUpdateSkPage({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/osdma"
-                className="flex size-8 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:text-ink transition shadow-2xs"
-                title="Kembali ke Dashboard OSDMA"
-              >
-                <FiArrowLeft className="size-4" />
-              </Link>
               <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">
                 Update SK Struktural / Fungsional
               </h1>

@@ -42,14 +42,6 @@ const WAJIB_PRESENSI = [...WAJIB_JAM_KERJA, "TIDAK_PRESENSI"];
 const formatTanggal = (tanggal: Date) =>
   new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "long", year: "numeric" }).format(tanggal);
 
-/**
- * Profil singkat pegawai di atas rincian presensi, supaya Kasubag TU yang
- * membuka seseorang dari Pegawai Unit atau Kalkulasi langsung tahu siapa
- * orangnya. Baca-saja; data diubah di /pegawai.
- *
- * SENGAJA TANPA rekening, status kawin, dan PTKP: data pribadi yang tidak
- * dibutuhkan untuk memeriksa presensi.
- */
 function ProfilPegawai({
   pegawai,
   hrefUbah,
@@ -232,8 +224,6 @@ export default async function RincianPresensiPegawaiPage({
   const tanggalBelumBerlaku = [...new Set(perubahanBelumBerlaku.map((t) => t.toISOString().slice(0, 10)))].sort();
   const tanggalKendala = new Set(kendalaPeriode.map((k) => k.tanggal.toISOString().slice(0, 10)));
   const petaKoreksi = new Map(koreksiPeriode.map((k) => [k.tanggal.toISOString().slice(0, 10), k]));
-  // Lembur ber-SPKL: diperintahkan / nyata / dibayar per tanggal. Kosong untuk
-  // satker di luar pilot (tanpa query).
   const perintahSpkl = await muatPerintahPegawaiPeriode(prisma, pegawai, periodeBulan, periodeTahun);
   const spklPerTanggal = new Map<string, RincianLemburSpkl>();
   for (const h of harian) {
@@ -248,10 +238,7 @@ export default async function RincianPresensiPegawaiPage({
     });
     if (r) spklPerTanggal.set(iso, r);
   }
-  // Koreksi jam HANYA Kasubag TU unit pegawai ini (canKoreksiJamPresensi).
-  // PPABP/Admin tetap boleh MELIHAT halaman ini, koreksinya, dan buktinya.
   const bolehKoreksi = canKoreksiJamPresensi(authUser, pegawai.satuanKerja ?? "");
-  // Rekap unit terkirim = koreksi dikunci. Periode halaman ini = bulan `awal`.
   const rekapTerkunci = bolehKoreksi && pegawai.satuanKerja ? await rekapUnitTerkunciUntukTanggal(pegawai.satuanKerja, awal) : false;
   const bolehUbahKoreksi = bolehKoreksi && !rekapTerkunci;
 
@@ -265,8 +252,6 @@ export default async function RincianPresensiPegawaiPage({
     tanggalSpkl: spklPerTanggal,
   });
 
-  // Cek silang per komponen. Yang diperiksa BUKAN totalnya saja: dua selisih
-  // berlawanan arah bisa saling menutup dan tabelnya terlihat benar.
   const jumlahHarian = {
     jumlahHariAlpha: harian.filter(
       (h) => h.statusKehadiran === "ALPHA" && !hariLiburPeriode.has(h.tanggal.toISOString().slice(0, 10)) && ![0, 6].includes(h.tanggal.getUTCDay())
@@ -307,8 +292,6 @@ export default async function RincianPresensiPegawaiPage({
         }
       : dari === "tukin"
       ? {
-          // Dari tabel rincian lengkap Dashboard Tukin (PPABP) - kembali ke
-          // tabel yang sama, bukan ke daftar Presensi.
           label: "Kembali ke Rincian Tukin",
           href:
             `/tukin?bulan=${periodeBulan}&tahun=${periodeTahun}` +
@@ -583,8 +566,6 @@ export default async function RincianPresensiPegawaiPage({
               const akhirPekan = hariKe === 0 || hariKe === 6;
               const iso = h.tanggal.toISOString().slice(0, 10);
               const koreksi = petaKoreksi.get(iso);
-              // Sama persis dengan perbandingan yang menyusun panel peringatan
-              // di atas tabel - satu aturan, bukan dua yang bisa berbeda.
               const koreksiBelumBerlaku = !!koreksi && (!disinkronPada || koreksi.dikoreksiPada > disinkronPada);
               return (
                 <tr key={h.id} className={`border-b border-line-2 ${akhirPekan ? "bg-surface-2" : ""}`}>
@@ -626,20 +607,12 @@ export default async function RincianPresensiPegawaiPage({
                   <td className="px-3 py-2 font-mono">
                     {h.menitPulangCepat > 0 ? <span className="text-red">{h.menitPulangCepat} mnt</span> : <span className="text-muted">-</span>}
                   </td>
-                  {/* JAM YANG TEREKAM hari itu, bukan jam yang dibayar. Yang
-                      dibayar dipangkas ke jam penuh atas TOTAL SEBULAN (lihat
-                      uangLembur.ts), jadi angka di kolom ini memang bisa lebih
-                      besar dari yang masuk pembayaran - dan justru selisih itu
-                      yang tidak bisa dijelaskan kalau menitnya tidak tampil. */}
                   <td className="px-3 py-2 font-mono text-xs">
                     {h.jamLembur > 0 ? (
                       <span className="text-ink">{lemburTeks(h.jamLembur)}</span>
                     ) : (
                       <span className="text-muted">-</span>
                     )}
-                    {/* Hari ber-SPKL: angka di atas = jam DIBAYAR. Perintah &
-                        nyata ditaruh di sel yang sama (bukan kolom baru) supaya
-                        selisihnya terbaca tanpa melebarkan tabel. */}
                     {spklPerTanggal.has(iso) && (
                       <span className="mt-0.5 block text-muted">
                         perintah {spklPerTanggal.get(iso)!.perintah ?? "-"} / nyata {lemburTeks(spklPerTanggal.get(iso)!.nyata)}
@@ -649,7 +622,6 @@ export default async function RincianPresensiPegawaiPage({
                       <span className="mt-0.5 block max-w-56 font-sans text-ink-2">{spklPerTanggal.get(iso)!.catatan}</span>
                     )}
                   </td>
-                  {/* % potongan hari itu; uraian per jenis muncul saat disorot. */}
                   <td className="px-3 py-2 text-xs">
                     <SelPotongan
                       persen={barisJamKerja[idxHarian]?.potonganPersen ?? 0}
@@ -699,7 +671,6 @@ export default async function RincianPresensiPegawaiPage({
                         }
                       />
                     ) : koreksi ? (
-                      // Rincian & bukti ada di kotak keterangan saat jamnya disorot.
                       <span
                         className="inline-flex rounded-full border border-biru/30 bg-biru/5 px-2.5 py-0.5 text-xs font-semibold text-navy"
                         title={`Dikoreksi oleh ${koreksi.dikoreksiOleh.nama}`}

@@ -16,10 +16,22 @@
 //     menunggu tata cara, tidak ada nominal yang bisa dinyatakan benar.
 // ============================================================================
 
+import type { KomponenKirim } from "./pengirimanUnit";
+
 export type JenisSptjmUnit = "SPTJM_TUKIN" | "SPTJM_UANG_MAKAN" | "SPTJM_LEMBUR";
 
 /** Urutan tampil & urutan penagihan. */
 export const URUTAN_SPTJM: readonly JenisSptjmUnit[] = ["SPTJM_TUKIN", "SPTJM_UANG_MAKAN", "SPTJM_LEMBUR"];
+
+/**
+ * Komponen kiriman pemilik tiap SPTJM (keputusan user 2026-12-01): SPTJM
+ * Lembur ikut kiriman Uang Makan & Lembur.
+ */
+export const KOMPONEN_SPTJM: Record<JenisSptjmUnit, KomponenKirim> = {
+  SPTJM_TUKIN: "TUKIN",
+  SPTJM_UANG_MAKAN: "UANG_MAKAN",
+  SPTJM_LEMBUR: "UANG_MAKAN",
+};
 
 export const LABEL_SPTJM: Record<JenisSptjmUnit, string> = {
   SPTJM_TUKIN: "Tukin",
@@ -96,17 +108,30 @@ export function waktuTerakhir(daftar: readonly (Date | null | undefined)[]): Dat
   return hasil;
 }
 
-/** Jenis SPTJM yang wajib untuk keadaan sekarang. */
-export function sptjmWajib(lemburWajib: boolean): JenisSptjmUnit[] {
-  return URUTAN_SPTJM.filter((j) => j !== "SPTJM_LEMBUR" || lemburWajib);
+/**
+ * Jenis SPTJM yang wajib untuk keadaan sekarang. Dengan `komponen`, hanya
+ * SPTJM milik komponen itu (kiriman per komponen).
+ */
+export function sptjmWajib(lemburWajib: boolean, komponen?: KomponenKirim): JenisSptjmUnit[] {
+  return URUTAN_SPTJM.filter(
+    (j) => (j !== "SPTJM_LEMBUR" || lemburWajib) && (!komponen || KOMPONEN_SPTJM[j] === komponen),
+  );
 }
 
 export interface MasukanSyaratTte {
   dokumen: Partial<Record<JenisSptjmUnit, DokumenSptjmRingkas | null>>;
   dikembalikanPada: Date | null;
+  /**
+   * Waktu pengembalian PER KOMPONEN. Kalau diisi, menggantikan
+   * `dikembalikanPada` untuk SPTJM komponen itu: pengembalian Tukin tidak
+   * membuat SPTJM Uang Makan basi, dan sebaliknya.
+   */
+  dikembalikanPadaPerKomponen?: Partial<Record<KomponenKirim, Date | null>>;
   lemburWajib: boolean;
   /** Waktu kalkulasi terakhir per jenis SPTJM (Tukin, Uang Makan, Lembur). */
   dihitungTerakhir?: Partial<Record<JenisSptjmUnit, Date | null>>;
+  /** Hanya tagih SPTJM milik komponen ini (gerbang kirim per komponen). */
+  komponen?: KomponenKirim;
 }
 
 export interface RingkasanSyaratTte {
@@ -123,9 +148,14 @@ export interface RingkasanSyaratTte {
 }
 
 export function ringkasSyaratTte(m: MasukanSyaratTte): RingkasanSyaratTte {
-  const wajib = sptjmWajib(m.lemburWajib);
+  const wajib = sptjmWajib(m.lemburWajib, m.komponen);
+  const kembaliUntuk = (j: JenisSptjmUnit): Date | null => {
+    const per = m.dikembalikanPadaPerKomponen;
+    if (per && KOMPONEN_SPTJM[j] in per) return per[KOMPONEN_SPTJM[j]] ?? null;
+    return m.dikembalikanPada;
+  };
   const statusPerJenis = Object.fromEntries(
-    URUTAN_SPTJM.map((j) => [j, statusSptjm(m.dokumen[j], m.dikembalikanPada, m.dihitungTerakhir?.[j] ?? null)]),
+    URUTAN_SPTJM.map((j) => [j, statusSptjm(m.dokumen[j], kembaliUntuk(j), m.dihitungTerakhir?.[j] ?? null)]),
   ) as Record<JenisSptjmUnit, StatusSptjm>;
   const belum = wajib.filter((j) => statusPerJenis[j] === "BELUM");
   const perluUlang = wajib.filter((j) => statusPerJenis[j] === "PERLU_TTE_ULANG");

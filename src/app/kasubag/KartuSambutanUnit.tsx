@@ -266,7 +266,9 @@ export function KartuSambutanUnit({
                   <li key={k.kode} className="h-full">
                     <KartuBercahaya
                       nuansa={nuansa}
-                      tundaMs={120 + i * 55}
+                      // Jeda antar kartu sengaja lebar (keputusan user 2026-12-01:
+                      // "masih terlalu cepat") supaya urutannya terbaca satu-satu.
+                      tundaMs={300 + i * 200}
                       // overflow-hidden memotong ikon raksasa di sudut kartu.
                       kelas="min-h-40 overflow-hidden"
                     >

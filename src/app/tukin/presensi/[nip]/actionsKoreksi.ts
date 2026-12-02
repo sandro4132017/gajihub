@@ -9,26 +9,6 @@ import { butuhBukti, validasiAlasanKoreksi } from "../../../../business-logic/ko
 import { periksaBuktiKoreksi, tulisBuktiKoreksi } from "../../../../lib/storage/buktiKoreksi";
 import { rekapUnitTerkunciUntukTanggal } from "../../../../lib/koreksiPresensiDb";
 
-/**
- * KOREKSI JAM PRESENSI SATU HARI - Pasal 10 ayat (2) Permenaker 15/2024.
- *
- * Alur nyatanya: e-Presensi error -> pegawai memotret dirinya beserta geotag
- * & jam -> dikirim ke Kasubag TU unitnya -> Kasubag TU mengunggah buktinya
- * dan memperbaiki jamnya di sini.
- *
- * Tidak ada syarat "tanggal harus ditandai kendala e-Presensi". Pengamannya,
- * semuanya ditegakkan di bawah:
- *
- * 1. HANYA Kasubag TU unit pegawai (`canKoreksiJamPresensi`) - tanpa bypass
- *    ADMIN/PPABP. Dicek terhadap satuan kerja PEGAWAI YANG DIKOREKSI, bukan
- *    id dari form.
- * 2. Bukti kehadiran wajib PER SISI: buktiMasuk untuk jam masuk, buktiKeluar
- *    untuk jam pulang (opsional untuk jam lembur), alasan minimal 15 karakter, dan pernyataan tanggung jawab.
- * 3. Ditolak kalau rekap unit pada periode tanggal itu sudah TERKIRIM.
- * 4. AuditTrail memuat jam ASLI e-Presensi, nilai sebelum/sesudah, rujukan
- *    bukti, dan pernyataan - angka ketikan manusia tidak bisa menyamar.
- */
-
 export interface KoreksiJamFormState {
   error?: string;
   sukses?: string;
@@ -46,7 +26,6 @@ function tanggalUtcDariIso(iso: string): Date | null {
   return d;
 }
 
-/** "07:15" -> timestamp UTC di tanggal itu. Kosong -> null (tidak dikoreksi). */
 function waktuDariJam(tanggal: Date, jam: string): Date | null | undefined {
   const teks = jam.trim();
   if (teks === "") return null;
@@ -79,13 +58,6 @@ export async function koreksiJamPresensiAction(
   if (jamMasuk === undefined || jamKeluar === undefined) {
     return { error: "Format jam harus HH:MM, contoh 07:15 atau 16:00." };
   }
-  // JAM LEMBUR. Kosong = tidak dikoreksi; "0" SAH dan berbeda artinya -
-  // "sudah diperiksa, memang bukan lembur". Karena itu dibaca lewat
-  // pemeriksaan string kosong, bukan lewat `Number(...) || null` yang akan
-  // menelan nol jadi null tanpa ada yang menyadarinya.
-  // Form halaman presensi TIDAK lagi mengirim jam lembur (keputusan user
-  // 2026-11-11: lembur ikut hitungan mesin). Kalau kolomnya tidak dikirim,
-  // nilai lembur koreksi yang sudah tersimpan DIPERTAHANKAN, bukan dihapus.
   const kirimLembur = formData.has("jamLembur");
   const jamLemburTeks = String(formData.get("jamLembur") ?? "").trim();
   let jamLembur: number | null = null;
@@ -118,21 +90,17 @@ export async function koreksiJamPresensiAction(
   const pegawai = await prisma.pegawai.findUnique({ where: { nip } });
   if (!pegawai) return { error: "Pegawai tidak ditemukan." };
 
-  // Dicek terhadap satuan kerja pegawai yang disentuh. Hanya Kasubag TU unit itu.
   if (!canKoreksiJamPresensi(authUser, pegawai.satuanKerja ?? "")) {
     return { error: "Koreksi jam presensi hanya boleh dilakukan Kasubag TU unit pegawai ini." };
   }
   const satuanKerja = pegawai.satuanKerja as string; // non-kosong: dijamin canKoreksiJamPresensi
 
-  // Rekap terkirim = angka unit periode itu sudah dibekukan. Periode dari TANGGAL.
   if (await rekapUnitTerkunciUntukTanggal(satuanKerja, tanggal)) {
     return {
       error: "Rekap unit untuk periode tanggal ini sudah dikirim ke PPABP dan terkunci. Koreksi tidak dapat diubah.",
     };
   }
 
-  // Penanda kendala TIDAK menjadi gerbang; dicatat sebagai keterangan audit
-  // kalau kebetulan ada.
   const kendala = await prisma.kendalaEpresensi.findFirst({
     where: { tanggal, OR: [{ satuanKerja: null }, { satuanKerja }] },
   });
@@ -141,8 +109,6 @@ export async function koreksiJamPresensiAction(
     where: { pegawaiId_tanggal: { pegawaiId: pegawai.id, tanggal } },
   });
 
-  // Dua berkas terpisah: bukti absen MASUK dan bukti absen PULANG. Keduanya
-  // diperiksa dulu (tanpa menulis apa pun); satu saja salah -> tidak ada yang ditulis.
   const buktiMasuk = await periksaBuktiKoreksi(formData.get("buktiMasuk"));
   if (buktiMasuk.status === "galat") return { error: `Bukti absen masuk: ${buktiMasuk.error}` };
   const buktiKeluar = await periksaBuktiKoreksi(formData.get("buktiKeluar"));
@@ -177,12 +143,9 @@ export async function koreksiJamPresensiAction(
     select: { jamMasuk: true, jamKeluar: true, statusKehadiran: true },
   });
 
-  // Berkas ditulis PALING AKHIR, sesudah semua validasi lolos. Bukti lama
-  // tidak dihapus dari disk; rujukannya masuk dataSebelum audit.
   const jamLemburSimpan = kirimLembur ? jamLembur : (lama?.jamLembur ?? null);
   let buktiRef: string | null = lama?.buktiRef ?? null;
   let buktiRefKeluar: string | null = lama?.buktiRefKeluar ?? null;
-  // Bukti lembur berasal dari jalur Kalkulasi Unit; di sini hanya dipertahankan.
   const buktiRefLembur: string | null = lama?.buktiRefLembur ?? null;
   const gagalSimpan = {
     error: "Bukti gagal disimpan. Coba unggah ulang; kalau masih gagal, hubungi Admin Gajihub.",
@@ -235,8 +198,6 @@ export async function koreksiJamPresensiAction(
         aktor: user.nip,
         satuanKerja: pegawai.satuanKerja,
         dataSebelum: {
-          // Jam ASLI dari e-Presensi ikut dicatat - inilah yang membedakan
-          // "diperbaiki" dari "dikarang".
           jamMasukEpresensi: jm(sebelum?.jamMasuk),
           jamKeluarEpresensi: jm(sebelum?.jamKeluar),
           status: sebelum?.statusKehadiran ?? null,
@@ -263,8 +224,6 @@ export async function koreksiJamPresensiAction(
           buktiRefKeluar,
           buktiRefLembur,
           pernyataanTanggungJawab: true,
-          // Keterangan saja: ada tidaknya penanda kendala tidak menentukan
-          // boleh/tidaknya koreksi.
           dasarKendala: kendala ? { tanggal: tanggalIso, alasan: kendala.alasan } : null,
           sumber: "Koreksi jam presensi (Pasal 10 ayat (2))",
         },
@@ -276,8 +235,6 @@ export async function koreksiJamPresensiAction(
   return {
     sukses:
       `Jam ${tglTampil(tanggalIso)} dikoreksi (masuk ${jm(jamMasuk) ?? "tetap"}, pulang ${jm(jamKeluar) ?? "tetap"}). ` +
-      // Cara menerapkannya TIDAK diulang di sini - tombolnya berdiri tepat di
-      // bawah pesan ini (AjakanTerapkan di KoreksiJamForm).
       "Angkanya belum berubah sampai koreksi diterapkan.",
   };
 }
@@ -299,7 +256,6 @@ export async function hapusKoreksiJamAction(
   if (!canKoreksiJamPresensi(keAuthUser(user), baris.pegawai.satuanKerja ?? "")) {
     return { error: "Koreksi jam presensi hanya boleh dihapus Kasubag TU unit pegawai ini." };
   }
-  // Periode dari TANGGAL koreksi, bukan dari form.
   if (await rekapUnitTerkunciUntukTanggal(baris.pegawai.satuanKerja as string, baris.tanggal)) {
     return {
       error: "Rekap unit untuk periode tanggal ini sudah dikirim ke PPABP dan terkunci. Koreksi tidak dapat dihapus.",
@@ -320,8 +276,6 @@ export async function hapusKoreksiJamAction(
         aksi: "DELETE",
         aktor: user.nip,
         satuanKerja: baris.pegawai.satuanKerja,
-        // Barisnya sudah tidak ada - ini satu-satunya jejak yang tersisa.
-        // Berkas bukti TIDAK dihapus dari disk; rujukannya dicatat di sini.
         dataSebelum: {
           tanggal: baris.tanggal.toISOString().slice(0, 10),
           jamMasuk: jm(baris.jamMasuk),

@@ -10,7 +10,7 @@ import { PrintButton } from "../../../PrintButton";
 import { NavigasiBulan } from "../../../NavigasiBulan";
 import { periodeDariParam } from "../../../periodeSaya";
 import { keteranganFinalitas } from "../../../statusPembayaran";
-import { statusUnit } from "../../../../../business-logic/pengirimanUnit";
+import { barisWakil, statusUnit } from "../../../../../business-logic/pengirimanUnit";
 import { periodeSekarang } from "../../../../periodeDefault";
 import { TAMPILKAN_NOMINAL_LEMBUR } from "../../../../../lib/format/tampilUangLembur";
 
@@ -151,13 +151,13 @@ export default async function SlipGajiPage({
   const adaKomponenGajihub = Boolean(tukin || uangMakan || (TAMPILKAN_NOMINAL_LEMBUR && uangLembur));
   let peringatanFinal: string | null = null;
   if (adaKomponenGajihub) {
-    const barisKirim = await prisma.pengirimanUnit.findUnique({
-      where: {
-        satuanKerja_periodeBulan_periodeTahun: { satuanKerja: pegawai.satuanKerja, periodeBulan, periodeTahun },
-      },
-      select: { status: true, dikirimPada: true, alasanKembali: true },
+    // Kiriman per komponen: slip baru final kalau SEMUA komponen terkirim
+    // (barisWakil = null bila ada yang belum dikirim).
+    const barisKirim = await prisma.pengirimanUnit.findMany({
+      where: { satuanKerja: pegawai.satuanKerja, periodeBulan, periodeTahun },
+      select: { komponen: true, status: true, dikirimPada: true, alasanKembali: true },
     });
-    peringatanFinal = keteranganFinalitas(statusUnit(barisKirim)).peringatan;
+    peringatanFinal = keteranganFinalitas(statusUnit(barisWakil(barisKirim))).peringatan;
   }
 
   // "Tunjangan Umum/Jabatan" di slip = tunjangan umum PNS ATAU tunjangan

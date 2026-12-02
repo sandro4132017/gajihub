@@ -15,4 +15,8 @@
  * membuat sidebar dan judul ikut bergeser, dan itu jauh lebih mengganggu
  * daripada menggeser tabelnya saja.
  */
-export const HALAMAN = "mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8";
+//
+// Layar lebar (>= 1536px, monitor 2K ke atas): batas dinaikkan ke 88rem (1408px)
+// supaya tidak menyisakan ruang kosong lebar kiri-kanan (permintaan user
+// 2026-11-30). Laptop (< 1536px) tetap max-w-6xl seperti sebelumnya.
+export const HALAMAN = "mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8 2xl:max-w-[88rem]";

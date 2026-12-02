@@ -3,7 +3,11 @@ import { canLihatPerintahLemburUnit } from "../../../auth/permissions";
 import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
 import { FilterBar } from "../../../components/forms/FilterBar";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
-import { SpklHarianUnit } from "../../../components/shared/SpklHarianUnit";
+import {
+  KETERANGAN_SPKL_HARIAN,
+  KartuKepalaLembur,
+  SpklHarianUnit,
+} from "../../../components/shared/SpklHarianUnit";
 import { NAMA_BULAN } from "../../../lib/format/bulan";
 import { SPKL_AKTIF, berlakuMulaiSpkl } from "../../../lib/lembur/gerbangSpkl";
 import { spklBerlakuDiPeriode } from "../../../lib/lembur/perintahPeriode";
@@ -57,10 +61,24 @@ export default async function SpklHarianPage({
 
   if (!satkerEfektif) {
     return (
-      <main className={HALAMAN}>
-        <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">SPKL Harian</h1>
-        <p className="mt-1 text-xs text-muted sm:text-sm">Pilih satuan kerja dan periode dulu.</p>
-        <FilterBar wajibPeriode wajibSatker satuanKerjaList={satuanKerjaList} bulan={bulan} tahun={tahun} satker={satker} />
+      <main className={`${HALAMAN} space-y-4`}>
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">SPKL Harian</h1>
+          <p className="mt-1 text-sm text-muted">Pilih satuan kerja dan periode dulu.</p>
+        </div>
+        <section className="card p-5 sm:p-6" aria-label="Filter SPKL Harian">
+          <div>
+            <FilterBar
+              tanpaKartu
+              wajibPeriode
+              wajibSatker
+              satuanKerjaList={satuanKerjaList}
+              bulan={bulan}
+              tahun={tahun}
+              satker={satker}
+            />
+          </div>
+        </section>
       </main>
     );
   }
@@ -80,37 +98,32 @@ export default async function SpklHarianPage({
   const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(bulan, tahun, [...tersedia.values()]);
   const labelPeriode = `${NAMA_BULAN[periodeBulan - 1]} ${periodeTahun}`;
 
-  const kepala = (
-    <>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">SPKL Harian</h1>
-        <span className="chip chip-navy text-xs font-semibold">{satkerEfektif}</span>
-      </div>
-      <p className="mt-1 text-xs text-muted sm:text-sm">
-        SPKL harian terbentuk otomatis berdasarkan perintah lembur yang diterbitkan pada tanggal terkait.
-      </p>
-      <div className="card mt-4 p-4">
-        <FilterBar
-          tanpaKartu
-          wajibPeriode
-          wajibSatker
-          satkerTerkunci={terkunci}
-          satuanKerjaList={satuanKerjaList}
-          bulan={String(periodeBulan)}
-          tahun={String(periodeTahun)}
-          satker={satkerEfektif}
-        />
-      </div>
-    </>
+  const JUDUL = "SPKL Harian";
+  const filter = (
+    <FilterBar
+      tanpaKartu
+      wajibPeriode
+      wajibSatker
+      satkerTerkunci={terkunci}
+      satuanKerjaList={satuanKerjaList}
+      bulan={String(periodeBulan)}
+      tahun={String(periodeTahun)}
+      satker={satkerEfektif}
+    />
   );
 
   // Di luar gerbang pilot: sebutkan sebabnya, jangan tampilkan dokumen kosong.
   if (!spklBerlakuDiPeriode(satkerEfektif, periodeBulan, periodeTahun)) {
     const mulai = berlakuMulaiSpkl(satkerEfektif);
     return (
-      <main className={HALAMAN}>
-        {kepala}
-        <div className="mt-4 border-l-4 border-l-gold bg-gold-tint px-4 py-3 text-sm text-ink-2" role="status">
+      <main className={`${HALAMAN} space-y-4`}>
+        <KartuKepalaLembur
+          judul={JUDUL}
+          satuanKerja={satkerEfektif}
+          keterangan={KETERANGAN_SPKL_HARIAN}
+          filter={filter}
+        />
+        <div className="border-l-4 border-l-gold bg-gold-tint px-4 py-3 text-sm text-ink-2" role="status">
           {mulai
             ? `SPKL di satuan kerja ini berlaku mulai ${tanggalIsoTeks(mulai)}, jadi belum ada SPKL untuk ${labelPeriode}.`
             : `SPKL belum diaktifkan untuk satuan kerja ${satkerEfektif}.`}
@@ -134,9 +147,10 @@ export default async function SpklHarianPage({
 
   return (
     <main className={HALAMAN}>
-      {kepala}
       <SpklHarianUnit
         basePath="/kasubag/spkl"
+        judul={JUDUL}
+        filter={filter}
         satuanKerja={satkerEfektif}
         labelPeriode={labelPeriode}
         daftar={daftar}

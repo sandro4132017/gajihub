@@ -200,7 +200,6 @@ export function PanelKabar({ tampilkan }: { tampilkan: boolean }) {
   // Nomor generasi: naik tiap panel dibuka, penyaring berubah, atau dicoba
   // ulang. Respons yang membawa nomor lama itu basi dan dibuang.
   const generasi = useRef(0);
-  const tombolTutup = useRef<HTMLButtonElement>(null);
 
   // Lencana: satu permintaan ringan saat halaman dimuat.
   useEffect(() => {
@@ -248,11 +247,6 @@ export function PanelKabar({ tampilkan }: { tampilkan: boolean }) {
     };
   }, [buka, satker, percobaan]);
 
-  // Fokus pindah ke tombol tutup saat panel dibuka, supaya papan ketik tidak
-  // tertinggal di halaman di belakang panel.
-  useEffect(() => {
-    if (buka) tombolTutup.current?.focus();
-  }, [buka]);
 
   // Esc menutup - panel ini menumpuk di atas konten, jadi harus ada jalan
   // keluar tanpa harus mencari tombolnya.
@@ -304,46 +298,91 @@ export function PanelKabar({ tampilkan }: { tampilkan: boolean }) {
 
   return (
     <>
+      {/* Satu tombol untuk buka DAN tutup, selalu di atas panel (z-60). Saat
+          terbuka, isian navy mengembang dari tengah dan lonceng berganti X
+          (meniru menu unseen.co - permintaan user 2026-12-01). */}
       <button
         type="button"
         onClick={() => setBuka((v) => !v)}
-        aria-label="Notifikasi & aktivitas"
+        aria-label={buka ? "Tutup kabar" : "Notifikasi & aktivitas"}
         aria-expanded={buka}
-        className="fixed right-4 top-3 z-30 grid size-10 place-items-center rounded-xl border border-line bg-surface text-ink-2 shadow-[0_2px_10px_rgba(19,65,107,0.10)] transition hover:border-teal hover:text-navy print:hidden"
+        className={`fixed right-4 top-3 z-[60] grid size-11 place-items-center rounded-xl border shadow-[0_2px_10px_rgba(19,65,107,0.10)] transition-colors duration-300 print:hidden ${
+          buka ? "border-navy text-white" : "border-line bg-surface text-ink-2 hover:border-teal hover:text-navy"
+        }`}
       >
-        <svg viewBox="0 0 24 24" className="size-[19px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-[11px] bg-navy transition-transform duration-500 ease-[cubic-bezier(0.87,0,0.13,1)] motion-reduce:transition-none ${
+            buka ? "scale-100" : "scale-0"
+          }`}
+        />
+        <svg
+          viewBox="0 0 24 24"
+          className={`relative col-start-1 row-start-1 size-[19px] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.87,0,0.13,1)] motion-reduce:transition-none ${
+            buka ? "rotate-45 scale-0 opacity-0" : "rotate-0 scale-100 opacity-100"
+          }`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        >
           <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
-        {jumlahLencana > 0 && (
+        <svg
+          viewBox="0 0 24 24"
+          className={`relative col-start-1 row-start-1 size-4 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.87,0,0.13,1)] motion-reduce:transition-none ${
+            buka ? "rotate-0 scale-100 opacity-100" : "-rotate-45 scale-0 opacity-0"
+          }`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+        {!buka && jumlahLencana > 0 && (
           <span className="absolute -right-1.5 -top-1.5 grid min-w-5 place-items-center rounded-full bg-red px-1 font-mono text-xs font-bold leading-5 text-white">
             {jumlahLencana > 9 ? "9+" : jumlahLencana}
           </span>
         )}
       </button>
 
-      {buka && <div className="fixed inset-0 z-40 bg-black/20 print:hidden" onClick={() => setBuka(false)} />}
+      {/* Latar selalu dirender lalu dipudarkan - kalau dipasang/dicabut, ia
+          muncul mendadak dan panelnya terasa "keras" (masukan user 2026-12-01). */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-black/20 transition-opacity duration-700 ease-[cubic-bezier(0.87,0,0.13,1)] print:hidden ${
+          buka ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        onClick={() => setBuka(false)}
+      />
 
+      {/* EFEK TIRAI (meniru menu unseen.co): kulit panel bergeser dari kanan
+          sementara isinya bergeser berlawanan 30% - isi tetap terbaca meluncur
+          dari KANAN KE KIRI (keputusan user 2026-12-01), dengan sedikit efek
+          kedalaman. Tiap bagian isi
+          menyusul dengan jarak bertingkat (lihat .tirai-isi di globals.css).
+          Tempo lambat-cepat-lambat; pengguna "kurangi gerakan" tidak melihat
+          geseran sama sekali. */}
       <aside
         aria-label="Kabar"
         inert={!buka}
-        className={`fixed inset-y-0 right-0 z-50 w-[320px] max-w-[85vw] overflow-y-auto border-l border-line bg-surface transition-[transform,visibility] duration-200 print:hidden ${
-          buka ? "visible translate-x-0" : "invisible translate-x-full"
+        data-buka={buka}
+        className={`fixed inset-y-0 right-0 z-50 w-[320px] max-w-[85vw] overflow-hidden border-l border-line bg-surface transition-[transform,visibility,box-shadow] ease-[cubic-bezier(0.87,0,0.13,1)] print:hidden motion-reduce:transition-none ${
+          buka
+            ? "visible translate-x-0 shadow-[-12px_0_32px_rgba(19,65,107,0.14)] duration-[800ms]"
+            : "invisible translate-x-full shadow-none duration-[600ms]"
         }`}
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-2">
+        <div
+          className={`tirai-isi h-full overflow-y-auto transition-transform ease-[cubic-bezier(0.87,0,0.13,1)] motion-reduce:transition-none ${
+            buka ? "translate-x-0 duration-[800ms]" : "-translate-x-[30%] duration-[600ms]"
+          }`}
+        >
+        {/* pr-16: ruang untuk tombol lonceng/X yang melayang di pojok kanan atas. */}
+        <div className="flex min-h-[61px] items-center border-b border-line px-4 py-2 pr-16">
           <p className="text-sm font-extrabold text-navy">Kabar</p>
-          <button
-            ref={tombolTutup}
-            type="button"
-            onClick={() => setBuka(false)}
-            aria-label="Tutup"
-            className="grid size-11 place-items-center rounded-lg text-muted transition hover:bg-line-2 hover:text-navy"
-          >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
-          </button>
         </div>
 
         {/* Cakupan disebut TERANG-TERANGAN. Tanpa ini, orang unit lain yang
@@ -397,6 +436,7 @@ export function PanelKabar({ tampilkan }: { tampilkan: boolean }) {
             </button>
           </div>
         )}
+        </div>
       </aside>
     </>
   );

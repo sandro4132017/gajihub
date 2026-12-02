@@ -147,3 +147,93 @@ export function cariBentrok(
   const ada = new Set(sudahTerkirim.map((x) => x.pegawaiId));
   return [...new Set(anggotaBaru.filter((id) => ada.has(id)))];
 }
+
+// ---------------------------------------------------------------------------
+// UBAH & BATAL PERINTAH (keputusan user 2026-12-01)
+//
+// Pembuat perintah boleh mengubah (anggota, jam, uraian) atau membatalkan
+// perintah yang SUDAH terkirim, HANYA untuk perintah HARI INI (WIB) dan hanya
+// sampai 15:00:00.000 WIB - batas yang sama dengan kirim. Sesudah itu SPKL
+// harian terkunci. Perintah tanggal yang akan datang TIDAK bisa diubah
+// (keputusan user: "hanya hari ini").
+// ---------------------------------------------------------------------------
+
+/** Batas panjang alasan ubah/batal. */
+export const MAKS_ALASAN_UBAH = 500;
+
+/** Apakah perintah bertanggal `tanggalIso` masih boleh diubah/dibatalkan sekarang. */
+export function bolehUbahPerintah(tanggalIso: string, sekarang: Date): HasilBatasKirim {
+  if (tanggalIso !== tanggalIsoWib(sekarang)) {
+    return { boleh: false, alasan: "Hanya perintah lembur hari ini yang bisa diubah atau dibatalkan." };
+  }
+  const batas = batasKirimPerintah(tanggalIso, sekarang);
+  if (!batas.boleh) {
+    return {
+      boleh: false,
+      alasan: `Perintah lembur hanya bisa diubah atau dibatalkan sampai pukul ${String(JAM_BATAS_KIRIM_WIB).padStart(2, "0")}.00 WIB.`,
+    };
+  }
+  return { boleh: true };
+}
+
+/** Alasan: wajib untuk BATAL, opsional untuk UBAH. Mengembalikan pesan galat atau null. */
+export function validasiAlasan(alasan: string, wajib: boolean): string | null {
+  const t = alasan.trim();
+  if (wajib && t.length === 0) return "Alasan pembatalan wajib diisi.";
+  if (t.length > MAKS_ALASAN_UBAH) return `Alasan maksimal ${MAKS_ALASAN_UBAH} karakter.`;
+  return null;
+}
+
+/** Baris anggota perintah yang sudah ada (aktif = terkirim true). */
+export interface BarisAnggotaLama {
+  id: string;
+  pegawaiId: string;
+  jam: number;
+  aktif: boolean;
+}
+
+export interface RencanaUbahAnggota {
+  /** id baris yang dikeluarkan (terkirim -> null). */
+  nonaktifkan: string[];
+  /** Baris lama yang pernah dikeluarkan lalu dimasukkan lagi. */
+  aktifkanUlang: { id: string; pegawaiId: string; jam: number }[];
+  /** Anggota yang belum pernah ada di perintah ini. */
+  buatBaru: AnggotaPerintahInput[];
+  /** Anggota aktif yang jamnya berubah. */
+  ubahJam: { id: string; jam: number }[];
+  /** Ada anggota baru di perintah ini (perlu cek bentrok). */
+  pegawaiMasuk: string[];
+  adaPerubahan: boolean;
+}
+
+/**
+ * Selisih anggota lama vs keadaan akhir yang dikirim klien. PURE. Urutan
+ * masukan tidak berpengaruh. `sesudah` diasumsikan sudah lolos
+ * validasiPerintah (tanpa duplikat, jam sah).
+ */
+export function rencanaUbahAnggota(
+  lama: readonly BarisAnggotaLama[],
+  sesudah: readonly AnggotaPerintahInput[]
+): RencanaUbahAnggota {
+  const petaLama = new Map(lama.map((b) => [b.pegawaiId, b]));
+  const setSesudah = new Set(sesudah.map((a) => a.pegawaiId));
+  const nonaktifkan = lama.filter((b) => b.aktif && !setSesudah.has(b.pegawaiId)).map((b) => b.id);
+  const aktifkanUlang: RencanaUbahAnggota["aktifkanUlang"] = [];
+  const buatBaru: AnggotaPerintahInput[] = [];
+  const ubahJam: RencanaUbahAnggota["ubahJam"] = [];
+  for (const a of sesudah) {
+    const b = petaLama.get(a.pegawaiId);
+    if (!b) buatBaru.push(a);
+    else if (!b.aktif) aktifkanUlang.push({ id: b.id, pegawaiId: a.pegawaiId, jam: a.jam });
+    else if (b.jam !== a.jam) ubahJam.push({ id: b.id, jam: a.jam });
+  }
+  const pegawaiMasuk = [...buatBaru.map((a) => a.pegawaiId), ...aktifkanUlang.map((a) => a.pegawaiId)];
+  return {
+    nonaktifkan,
+    aktifkanUlang,
+    buatBaru,
+    ubahJam,
+    pegawaiMasuk,
+    adaPerubahan: nonaktifkan.length + aktifkanUlang.length + buatBaru.length + ubahJam.length > 0,
+  };
+}

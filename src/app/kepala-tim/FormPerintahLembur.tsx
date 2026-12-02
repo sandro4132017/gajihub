@@ -209,11 +209,11 @@ export function FormPerintahLembur({
 
   return (
     <>
-      <form onSubmit={bukaTandaTangan} className="card mt-6 p-4 sm:p-5" noValidate>
-        <h2 className="mb-4 flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-ink">
-          <span className="size-2 rounded-full bg-biru" aria-hidden="true" />
-          Buat perintah lembur
-        </h2>
+      <form onSubmit={bukaTandaTangan} className="card p-5 sm:p-6" noValidate>
+        <div className="mb-4">
+          <h2 className="text-base font-bold text-ink">Buat perintah lembur</h2>
+          <p className="mt-0.5 text-xs text-muted">Pilih tanggal, anggota tim, dan jam lembur tiap orang.</p>
+        </div>
         <div className="grid gap-4 sm:grid-cols-[14rem_1fr]">
           <div>
             <label htmlFor="lembur-tanggal" className="field-label">
@@ -259,7 +259,7 @@ export function FormPerintahLembur({
         <fieldset className="mt-4">
           <legend className="field-label">Anggota dan jam lembur</legend>
           <p className="mt-0.5 text-xs text-muted">
-            Pilih pegawai, lalu isi jumlah jam lembur per orang (bilangan bulat 1-24).
+            Pilih pegawai, lalu isi jumlah jam lembur per orang.
           </p>
           <div className="mt-2 max-w-md">
             <SearchableSelect
@@ -371,7 +371,7 @@ export function FormPerintahLembur({
         <p className="mt-2 text-xs text-muted">
           {tteAktif
             ? "Perintah yang sudah terkirim tidak bisa dibatalkan atau diubah. Periksa pratinjau lebih dulu."
-            : "Perintah yang sudah terkirim tidak bisa dibatalkan atau diubah. Periksa isiannya sebelum mengirim."}
+            : "Pastikan daftar anggota dan jam lembur sudah sesuai sebelum mengirim."}
         </p>
       </form>
 
@@ -412,7 +412,16 @@ export function FormPerintahLembur({
           ) : (
             <>
               <p>
-                Perintah yang sudah dikirim <strong className="text-ink">tidak bisa dibatalkan atau diubah</strong>.
+                {tteAktif ? (
+                  <>
+                    Perintah yang sudah dikirim <strong className="text-ink">tidak bisa dibatalkan atau diubah</strong>.
+                  </>
+                ) : (
+                  <>
+                    Perintah hari ini masih bisa <strong className="text-ink">diubah atau dibatalkan</strong> dari
+                    riwayat sampai 15.00 WIB.
+                  </>
+                )}
               </p>
               <p className="mt-1.5">SPKL harian terkunci otomatis pukul 15.00 WIB pada tanggal lembur.</p>
               {galatKirim && (

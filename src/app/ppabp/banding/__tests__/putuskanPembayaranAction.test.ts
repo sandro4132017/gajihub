@@ -111,7 +111,7 @@ describe("putuskanPembayaranAction", () => {
     expect(JSON.stringify([audit.dataSebelum, audit.dataSesudah])).not.toContain("000000000000000001");
 
     const paths = revalidatePathMock.mock.calls.map((c) => c[0]);
-    expect(paths).toEqual(expect.arrayContaining(["/ppabp/banding", "/ppabp", "/ppabp/rekonsiliasi"]));
+    expect(paths).toEqual(expect.arrayContaining(["/ppabp/banding", "/ppabp"]));
   });
 
   it("koreksi siklus berikutnya tidak menyebut ADK menahan", async () => {

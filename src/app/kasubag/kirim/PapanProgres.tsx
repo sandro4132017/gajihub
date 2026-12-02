@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type React from "react";
 import { KembalikanRekapForm } from "./KembalikanRekapForm";
-import type { KeadaanPengiriman, ProgresUnit } from "../../../business-logic/pengirimanUnit";
+import type { KeadaanPengiriman, KomponenKirim, ProgresUnit } from "../../../business-logic/pengirimanUnit";
 import { cacahProgres } from "../../../business-logic/pengirimanUnit";
 import { irisanDonat } from "./irisanDonat";
 import { RiSearchLine } from "react-icons/ri";
@@ -79,6 +79,7 @@ export function bacaStatusPapan(nilai: string | undefined): StatusPapan {
  */
 export function PapanProgres({
   progres,
+  komponen,
   periodeBulan,
   periodeTahun,
   bolehKembalikan,
@@ -90,6 +91,8 @@ export function PapanProgres({
   basePath = "/ppabp/adk",
 }: {
   progres: readonly ProgresUnit[];
+  /** Komponen kiriman yang dipantau papan ini (kiriman per komponen). */
+  komponen: KomponenKirim;
   periodeBulan: number;
   periodeTahun: number;
   bolehKembalikan: boolean;
@@ -232,6 +235,7 @@ export function PapanProgres({
                 <BarisUnit
                   key={u.satuanKerja}
                   unit={u}
+                  komponen={komponen}
                   periodeBulan={periodeBulan}
                   periodeTahun={periodeTahun}
                   bolehKembalikan={bolehKembalikan}
@@ -307,7 +311,7 @@ function DonatProgres({
                   {
                     "--busur-donat": `${i.panjangBusur}`,
                     "--keliling-donat": `${KELILING}`,
-                    animationDelay: `${120 + Math.round(i.mulaiPecahan * 620)}ms`,
+                    animationDelay: `calc(${120 + Math.round(i.mulaiPecahan * 620)}ms * var(--tempo))`,
                   } as React.CSSProperties
                 }
               />
@@ -350,11 +354,13 @@ function DonatProgres({
 /** Satu baris unit: nama + waktu kirim, chip status, catatan / Kembalikan. */
 function BarisUnit({
   unit,
+  komponen,
   periodeBulan,
   periodeTahun,
   bolehKembalikan,
 }: {
   unit: ProgresUnit;
+  komponen: KomponenKirim;
   periodeBulan: number;
   periodeTahun: number;
   bolehKembalikan: boolean;
@@ -379,6 +385,7 @@ function BarisUnit({
         {bolehKembalikan && unit.keadaan !== "DIKEMBALIKAN" ? (
           <KembalikanRekapForm
             satuanKerja={unit.satuanKerja}
+            komponen={komponen}
             periodeBulan={periodeBulan}
             periodeTahun={periodeTahun}
             bisaDikembalikan={unit.keadaan === "TERKIRIM"}

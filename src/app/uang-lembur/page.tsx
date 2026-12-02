@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import { prisma } from "../../lib/prisma";
 import { FilterBar } from "../../components/forms/FilterBar";
 import { BadgeStatusKirim, keadaanKirimBaris } from "../../components/feedback/StatusKirimBaris";
@@ -72,11 +73,7 @@ export default async function UangLemburPage({
   const satkerWajib = authUser.role === "KASUBAG_TU" ? authUser.satuanKerja : null;
   const satkerEfektif = resolveSatkerEfektif(authUser, satker);
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)
@@ -97,20 +94,29 @@ export default async function UangLemburPage({
     await periodePunyaUangLembur()
   );
 
-  const kalkulasiList = await prisma.uangLembur.findMany({
-    where: {
-      periodeBulan,
-      periodeTahun,
-      pegawai: satkerEfektif ? { satuanKerja: satkerEfektif } : undefined,
-    },
-    include: { pegawai: true },
-    orderBy: { pegawai: { nama: "asc" } },
-  });
-
+  const whereKalkulasi = {
+    periodeBulan,
+    periodeTahun,
+    pegawai: satkerEfektif ? { satuanKerja: satkerEfektif } : undefined,
+  };
   // Paginasi di URL, pola yang sama dengan /tukin/presensi & /kasubag/pegawai -
-  // tetap jalan tanpa JavaScript dan link-nya bisa dibagikan.
-  const paginasi = hitungPaginasi(kalkulasiList.length, hal, per);
-  const halamanIni = kalkulasiList.slice(paginasi.mulai, paginasi.selesai);
+  // tetap jalan tanpa JavaScript dan link-nya bisa dibagikan. Dipotong DI
+  // DATABASE (count + skip/take), bukan menarik seluruh periode lalu slice.
+  // Pratinjau ADK harian ikut diambil bersamaan.
+  const [jumlahKalkulasi, pratinjauAdk] = await Promise.all([
+    prisma.uangLembur.count({ where: whereKalkulasi }),
+    dataUangLemburHarian(periodeBulan, periodeTahun, satkerEfektif),
+  ]);
+  const paginasi = hitungPaginasi(jumlahKalkulasi, hal, per);
+  const halamanIni = await prisma.uangLembur.findMany({
+    where: whereKalkulasi,
+    include: { pegawai: { select: { nip: true, nama: true, satuanKerja: true } } },
+    // id sebagai pemecah seri: nama kembar tanpa urutan tetap bisa muncul
+    // dua kali / hilang antar halaman saat dipotong di database.
+    orderBy: [{ pegawai: { nama: "asc" } }, { id: "asc" }],
+    skip: paginasi.mulai,
+    take: paginasi.perHalaman,
+  });
   const paramPaginasi = new URLSearchParams();
   // Periode hasil resolusi, bukan query string mentahnya: tanpa ini tautan
   // halaman 2 kehilangan periodenya dan - karena bawaannya dihitung ulang tiap
@@ -123,20 +129,18 @@ export default async function UangLemburPage({
   // src/app/tukin/page.tsx. Approval berjenjang dihapus 2026-09-02.
   const pengirimanPeriode = await prisma.pengirimanUnit.findMany({
     where: {
-      OR: halamanIni.map((k) => ({
-        satuanKerja: k.pegawai.satuanKerja,
-        periodeBulan: k.periodeBulan,
-        periodeTahun: k.periodeTahun,
-      })),
+      // Kiriman per komponen: halaman ini mengikuti kiriman UANG_MAKAN.
+      komponen: "UANG_MAKAN",
+      // Satu periode -> cukup daftar unit UNIK di halaman ini.
+      periodeBulan,
+      periodeTahun,
+      satuanKerja: { in: [...new Set(halamanIni.map((k) => k.pegawai.satuanKerja))] },
     },
     select: { satuanKerja: true, periodeBulan: true, periodeTahun: true, status: true },
   });
   const petaKirim = new Map(
     pengirimanPeriode.map((p) => [`${p.satuanKerja}|${p.periodeBulan}|${p.periodeTahun}`, p.status])
   );
-
-  // Pratinjau ADK harian Uang Lembur (jam lembur per tanggal)
-  const pratinjauAdk = await dataUangLemburHarian(periodeBulan, periodeTahun, satkerEfektif);
 
   return (
     <main className={HALAMAN}>
@@ -222,7 +226,7 @@ export default async function UangLemburPage({
             Lembur {satkerEfektif ?? "Seluruh Satuan Kerja"}{" "}
             {NAMA_BULAN[periodeBulan - 1] ?? periodeBulan} {periodeTahun}
           </h2>
-          <span className="text-xs text-muted">{kalkulasiList.length} pegawai</span>
+          <span className="text-xs text-muted">{jumlahKalkulasi} pegawai</span>
         </div>
 
         <div className="card mt-3 overflow-hidden">
@@ -311,7 +315,7 @@ export default async function UangLemburPage({
               basePath="/uang-lembur"
               params={paramPaginasi}
               info={paginasi}
-              totalBaris={kalkulasiList.length}
+              totalBaris={jumlahKalkulasi}
               labelBaris="pegawai"
             />
           </div>

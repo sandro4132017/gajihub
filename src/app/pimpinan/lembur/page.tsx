@@ -4,7 +4,11 @@ import { canLihatPerintahLemburUnit, type AuthUser } from "../../../auth/permiss
 import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
 import { FilterBar } from "../../../components/forms/FilterBar";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
-import { SpklHarianUnit } from "../../../components/shared/SpklHarianUnit";
+import {
+  KETERANGAN_SPKL_HARIAN,
+  KartuKepalaLembur,
+  SpklHarianUnit,
+} from "../../../components/shared/SpklHarianUnit";
 import { NAMA_BULAN } from "../../../lib/format/bulan";
 import { berlakuMulaiSpkl } from "../../../lib/lembur/gerbangSpkl";
 import { spklBerlakuDiPeriode } from "../../../lib/lembur/perintahPeriode";
@@ -17,7 +21,7 @@ export const dynamic = "force-dynamic";
 const FORMAT_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Pemantauan Lembur untuk Pimpinan: SPKL harian unit SENDIRI, lihat-saja.
+ * Monitoring Lembur untuk Pimpinan: SPKL harian unit SENDIRI, lihat-saja.
  *
  * Pengecualian keputusan user 2026-11-20 (Pimpinan biasanya read-only):
  * satker diambil dari tabel Pegawai lewat NIP akun, bukan dari query, dan
@@ -25,7 +29,7 @@ const FORMAT_TANGGAL = /^\d{4}-\d{2}-\d{2}$/;
  * `canLihatPerintahLemburUnit` dengan satker Pegawai akun. Tampilannya
  * komponen bersama SpklHarianUnit (sama dengan halaman Kasubag TU).
  */
-export default async function PemantauanLemburPimpinanPage({
+export default async function MonitoringLemburPimpinanPage({
   searchParams,
 }: {
   searchParams: Promise<{ bulan?: string; tahun?: string; tanggal?: string; hal?: string; per?: string }>;
@@ -66,36 +70,26 @@ export default async function PemantauanLemburPimpinanPage({
   const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(bulan, tahun, [...tersedia.values()]);
   const labelPeriode = `${NAMA_BULAN[periodeBulan - 1]} ${periodeTahun}`;
 
-  const kepala = (
-    <>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">Pemantauan Lembur</h1>
-        <span className="chip chip-navy text-xs font-semibold">{satker}</span>
-      </div>
-      <p className="mt-1 text-xs text-muted sm:text-sm">
-        SPKL harian unit terbentuk otomatis berdasarkan perintah lembur yang diterbitkan pada tanggal terkait.
-      </p>
-      <div className="card mt-4 p-4">
-        <FilterBar
-          tanpaKartu
-          wajibPeriode
-          wajibSatker
-          satkerTerkunci
-          satuanKerjaList={[satker]}
-          bulan={String(periodeBulan)}
-          tahun={String(periodeTahun)}
-          satker={satker}
-        />
-      </div>
-    </>
+  const JUDUL = "Monitoring Lembur";
+  const filter = (
+    <FilterBar
+      tanpaKartu
+      wajibPeriode
+      wajibSatker
+      satkerTerkunci
+      satuanKerjaList={[satker]}
+      bulan={String(periodeBulan)}
+      tahun={String(periodeTahun)}
+      satker={satker}
+    />
   );
 
   if (!spklBerlakuDiPeriode(satker, periodeBulan, periodeTahun)) {
     const mulai = berlakuMulaiSpkl(satker);
     return (
-      <main className={HALAMAN}>
-        {kepala}
-        <div className="mt-4 border-l-4 border-l-gold bg-gold-tint px-4 py-3 text-sm text-ink-2" role="status">
+      <main className={`${HALAMAN} space-y-4`}>
+        <KartuKepalaLembur judul={JUDUL} satuanKerja={satker} keterangan={KETERANGAN_SPKL_HARIAN} filter={filter} />
+        <div className="border-l-4 border-l-gold bg-gold-tint px-4 py-3 text-sm text-ink-2" role="status">
           {mulai
             ? `SPKL di satuan kerja ini berlaku mulai ${tanggalIsoTeks(mulai)}, jadi belum ada SPKL untuk ${labelPeriode}.`
             : `SPKL belum diaktifkan untuk satuan kerja ${satker}.`}
@@ -112,9 +106,10 @@ export default async function PemantauanLemburPimpinanPage({
 
   return (
     <main className={HALAMAN}>
-      {kepala}
       <SpklHarianUnit
         basePath="/pimpinan/lembur"
+        judul={JUDUL}
+        filter={filter}
         satuanKerja={satker}
         labelPeriode={labelPeriode}
         daftar={daftar}

@@ -1,5 +1,6 @@
 "use client";
 
+import { LABEL_KOMPONEN_KIRIM, type KomponenKirim } from "../../../business-logic/pengirimanUnit";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { KirimFormState } from "./actions";
@@ -18,12 +19,15 @@ const INITIAL_STATE: KirimFormState & { tidakPasti?: boolean } = {};
  */
 export function KembalikanRekapForm({
   satuanKerja,
+  komponen,
   periodeBulan,
   periodeTahun,
   bisaDikembalikan,
   sebaris = false,
 }: {
   satuanKerja: string;
+  /** Kiriman per komponen: yang dikembalikan hanya komponen ini. */
+  komponen: KomponenKirim;
   periodeBulan: number;
   periodeTahun: number;
   /**
@@ -57,6 +61,7 @@ export function KembalikanRekapForm({
     try {
       const jawaban = await kirimAksiJson("/api/ppabp/kembalikan-rekap", {
         satuanKerja,
+        komponen,
         bulan: periodeBulan,
         tahun: periodeTahun,
         alasan: String(data.get("alasan") ?? ""),
@@ -83,7 +88,7 @@ export function KembalikanRekapForm({
       <Modal
         terbuka={!!state.success && !notifTertutup}
         nada="sukses"
-        judul="Rekap dikembalikan ke unit"
+        judul={`Rekap ${LABEL_KOMPONEN_KIRIM[komponen]} dikembalikan ke unit`}
         onTutup={tutupNotif}
         aksi={
           <button type="button" onClick={tutupNotif} className="btn btn-primary btn-sm">

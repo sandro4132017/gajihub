@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../../lib/prisma";
 import { canInputSkHukumanDisiplin } from "../../../auth/permissions";
@@ -29,11 +30,7 @@ export default async function SkHukumanDisiplinUnitPage({
   const { authUser, satkerEfektif } = akses;
 
   if (!satkerEfektif) {
-    const satuanKerjaRows = await prisma.pegawai.findMany({
-      distinct: ["satuanKerja"],
-      select: { satuanKerja: true },
-      orderBy: { satuanKerja: "asc" },
-    });
+    const satuanKerjaRows = await daftarSatuanKerja();
     return (
       <main className={`${HALAMAN} space-y-6`}>
         <div className="flex flex-wrap items-center justify-between gap-3">

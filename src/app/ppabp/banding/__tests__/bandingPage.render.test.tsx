@@ -125,6 +125,12 @@ async function render(searchParams: { satker?: string; status?: string; buka?: s
 }
 
 beforeEach(() => {
+  // Daftar satuan kerja & daftar periode kini memakai GROUP BY (lihat
+  // src/lib/daftarSatuanKerja.ts, periodeDefault.ts); mock-nya meneruskan ke
+  // findMany({ distinct }) palsu yang sudah ada, jadi isi data uji tidak berubah.
+  (palsu.pegawai as Record<string, unknown>).groupBy = vi.fn((arg: { by: string[] }) =>
+    palsu.pegawai.findMany({ ...arg, distinct: arg.by } as never)
+  );
   vi.clearAllMocks();
   siapkan();
 });

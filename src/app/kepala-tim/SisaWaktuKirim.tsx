@@ -40,7 +40,9 @@ export function SisaWaktuKirim({
   const batas = String(JAM_BATAS_KIRIM_WIB).padStart(2, "0");
   const sisa = sisaMenujuBatasMs(tanggalIso, new Date(sekarang));
   const boleh = batasKirimPerintah(tanggalIso, new Date(sekarang)).boleh;
-  const awalan = hariIni ? "hari ini" : tanggalIsoTeks(tanggalIso);
+  // Tanggal selalu ditulis lengkap ("1 Desember 2026"): input tanggal bawaan
+  // browser bisa tampil MM/DD/YYYY, jadi teks ini penegasnya.
+  const awalan = hariIni ? `hari ini, ${tanggalIsoTeks(tanggalIso)}` : tanggalIsoTeks(tanggalIso);
 
   if (sisa === null) return null;
   if (!boleh) {

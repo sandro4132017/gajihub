@@ -1,5 +1,6 @@
 "use server";
 
+import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "../../../lib/kunciKirimDb";
 import { pesanGalatUntukLayar } from "@/lib/koneksi/galatSumber";
 import { revalidatePath } from "next/cache";
 import { read, utils } from "xlsx";
@@ -263,6 +264,13 @@ export async function uploadRekapPredikatAction(
 
     const dilewati: { nip: string | null; alasan: string }[] = [];
     const siapSimpan: BarisSiapSimpan[] = [];
+    // Unit yang rekap TUKIN-nya sudah dikirim ke PPABP tidak boleh berubah
+    // predikatnya (keputusan user 2026-12-01).
+    const tukinTerkunci = await satkerPeriodeTerkunci(
+      prisma,
+      hasilPerSheet.map(({ hasil }) => ({ bulan: hasil.periodeBulan, tahun: hasil.periodeTahun })),
+      "TUKIN"
+    );
 
     for (const { namaFile, namaSheet, hasil } of hasilPerSheet) {
       for (const d of hasil.dilewati) dilewati.push({ nip: d.nip, alasan: d.alasan });
@@ -281,6 +289,13 @@ export async function uploadRekapPredikatAction(
           dilewati.push({
             nip: baris.nip,
             alasan: `di luar kewenangan kamu (pegawai ${pegawai.satuanKerja})`,
+          });
+          continue;
+        }
+        if (tukinTerkunci.has(kunciSatkerPeriode(pegawai.satuanKerja, hasil.periodeBulan, hasil.periodeTahun))) {
+          dilewati.push({
+            nip: baris.nip,
+            alasan: "rekap Tukin unitnya sudah dikirim ke PPABP (terkunci) - minta PPABP mengembalikannya dulu",
           });
           continue;
         }

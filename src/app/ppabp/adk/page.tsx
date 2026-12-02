@@ -8,7 +8,7 @@ import { NAMA_BULAN } from "../../../lib/format/bulan";
 import { periodePunyaTukin, resolvePeriode } from "../../periodeDefault";
 import { kelompokkanPerBank } from "../../../business-logic/rekeningPegawai";
 import { SUMBER_DUMMY } from "../../../lib/dataUji";
-import { dataUangMakanHarian } from "./dataUangMakanHarian";
+import { dataUangMakanHarian, type DataUangMakanHarian } from "./dataUangMakanHarian";
 import { dataUangLemburHarian } from "./dataUangLemburHarian";
 import { PratinjauAdkUangMakan } from "./PratinjauAdkUangMakan";
 import { PratinjauAdkUangLembur } from "./PratinjauAdkUangLembur";
@@ -23,6 +23,7 @@ import {
   sempitkanKeSatker,
   whereIkutAdk,
 } from "./satkerTerkirim";
+import type { KomponenKirim } from "../../../business-logic/pengirimanUnit";
 import { bacaJenisPegawai, wherePegawaiJenis, wherePegawaiTanpaJenis } from "./jenisPegawaiAdk";
 import { FilterAdk } from "./FilterAdk";
 import { PanduanAdk } from "./PanduanAdk";
@@ -42,6 +43,9 @@ const formatRupiah = (nilai: number) =>
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(nilai);
+
+/** Pengganti pratinjau Uang Makan di tab lain - isinya tidak pernah dibaca di sana. */
+const PRATINJAU_UM_KOSONG: DataUangMakanHarian = { pegawai: [], tanpaHari: 0, totalBaris: 0, selisih: [] };
 
 export default async function ExportAdkPage({
   searchParams,
@@ -86,34 +90,107 @@ export default async function ExportAdkPage({
       : "tukin";
   const bankDipilih = adkDipilih === "tukin" ? (bank ?? "") : "";
 
-  const satkerBoleh = await satkerTerkirim(prisma, bln, thn);
+  // Kiriman PER KOMPONEN (keputusan user 2026-12-01): berkas Tukin mengikuti
+  // unit yang sudah mengirim Tukin; Uang Makan & Lembur mengikuti unit yang
+  // sudah mengirim Uang Makan & Lembur. `satkerBoleh` = milik berkas terpilih
+  // (dipakai filter & papan progres).
+  const komponenAdk: KomponenKirim = adkDipilih === "tukin" ? "TUKIN" : "UANG_MAKAN";
+  const [satkerBolehTukin, satkerBolehUm] = await Promise.all([
+    satkerTerkirim(prisma, bln, thn, "TUKIN"),
+    satkerTerkirim(prisma, bln, thn, "UANG_MAKAN"),
+  ]);
+  const satkerBoleh = komponenAdk === "TUKIN" ? satkerBolehTukin : satkerBolehUm;
   const { dipakai: satkerDipakai, terpilih: satkerTerpilih } =
     sempitkanKeSatker(satkerBoleh, satker);
+  const { dipakai: satkerDipakaiTukin } = sempitkanKeSatker(satkerBolehTukin, satker);
+  const { dipakai: satkerDipakaiUm } = sempitkanKeSatker(satkerBolehUm, satker);
 
-  // 1. DATA TUKIN
-  const tukinPeriode = await prisma.tukinCalculation.findMany({
-    where: whereIkutAdk(bln, thn, satkerDipakai, jenisPegawai),
-    select: {
-      pegawaiId: true,
-      tukinBersih: true,
-      tukinPokok: true,
-      pegawai: { select: { nip: true, nama: true } },
-    },
-  });
-  const totalTukinBersih = tukinPeriode.reduce((sum, t) => sum + (t.tukinBersih || 0), 0);
-
-  // Penyebut kartu "Pegawai yang memenuhi syarat": pegawai AKTIF di unit yang
-  // sudah mengirim, di luar yang dikecualikan periode ini - dengan saringan
-  // jenis yang sama dengan berkasnya.
-  const pegawaiIkut = await prisma.pegawai.count({
-    where: {
-      statusPegawai: "AKTIF",
-      satuanKerja: { in: satkerDipakai },
+  const belumKirim = (sudah: readonly string[]) => ({
+    periodeBulan: bln,
+    periodeTahun: thn,
+    pegawai: {
+      satuanKerja: { notIn: [...sudah] },
       sourceSystem: { not: SUMBER_DUMMY },
-      ...wherePegawaiJenis(jenisPegawai),
-      pengecualian: { none: { periodeBulan: bln, periodeTahun: thn } },
     },
   });
+
+  // SEMUA query di bawah saling lepas (hanya bergantung pada periode & unit
+  // terkirim di atas), jadi dijalankan BERSAMAAN - dulu ~12 round-trip
+  // berurutan. Penjumlahan rupiah/jam dilakukan database (aggregate), bukan
+  // menarik ribuan baris lalu di-reduce di Node.
+  const [
+    tukinPeriode,
+    pegawaiIkut,
+    pratinjauUm,
+    umAgregat,
+    pratinjauLembur,
+    lemburAgregat,
+    unitAktif,
+    barisPengiriman,
+    tukinDraft,
+    umDraft,
+    lemburDraft,
+  ] = await Promise.all([
+    // 1. DATA TUKIN
+    prisma.tukinCalculation.findMany({
+      where: whereIkutAdk(bln, thn, satkerDipakaiTukin, jenisPegawai),
+      select: {
+        pegawaiId: true,
+        tukinBersih: true,
+        tukinPokok: true,
+        pegawai: { select: { nip: true, nama: true } },
+      },
+    }),
+    // Penyebut kartu "Pegawai yang memenuhi syarat": pegawai AKTIF di unit yang
+    // sudah mengirim, di luar yang dikecualikan periode ini - dengan saringan
+    // jenis yang sama dengan berkasnya.
+    prisma.pegawai.count({
+      where: {
+        statusPegawai: "AKTIF",
+        satuanKerja: { in: satkerDipakai },
+        sourceSystem: { not: SUMBER_DUMMY },
+        ...wherePegawaiJenis(jenisPegawai),
+        pengecualian: { none: { periodeBulan: bln, periodeTahun: thn } },
+      },
+    }),
+    // 2. DATA UANG MAKAN - pratinjau harian (~22 baris presensi per pegawai,
+    // bisa >100.000 baris lintas unit) HANYA dimuat di tab Uang Makan, satu-
+    // satunya tempat isinya dibaca.
+    adkDipilih === "uang-makan"
+      ? dataUangMakanHarian(bln, thn, satkerTerpilih || null, jenisPegawai)
+      : Promise.resolve(PRATINJAU_UM_KOSONG),
+    prisma.uangMakan.aggregate({
+      where: whereIkutAdk(bln, thn, satkerDipakaiUm, jenisPegawai),
+      _count: { _all: true },
+      _sum: { totalUangMakan: true },
+    }),
+    // 3. DATA UANG LEMBUR - tetap dimuat di semua tab: jumlah pegawainya
+    // dipakai lencana tab & kartu "belum ada yang terkirim". Ringan: hanya
+    // baris berjam-lembur.
+    dataUangLemburHarian(bln, thn, satkerTerpilih || null, jenisPegawai),
+    prisma.uangLembur.aggregate({
+      where: whereIkutAdk(bln, thn, satkerDipakaiUm, jenisPegawai),
+      _sum: { totalUangLembur: true, totalJamLembur: true },
+    }),
+    // 4. UNIT PROGRESS & LOCK STATUS - GROUP BY, bukan distinct (lihat
+    // src/lib/daftarSatuanKerja.ts).
+    prisma.pegawai.groupBy({
+      by: ["satuanKerja"],
+      where: { statusPegawai: "AKTIF", sourceSystem: { not: SUMBER_DUMMY } },
+    }),
+    prisma.pengirimanUnit.findMany({
+      where: { periodeBulan: bln, periodeTahun: thn, komponen: komponenAdk },
+    }),
+    prisma.tukinCalculation.count({ where: belumKirim(satkerBolehTukin) }),
+    prisma.uangMakan.count({ where: belumKirim(satkerBolehUm) }),
+    prisma.uangLembur.count({ where: belumKirim(satkerBolehUm) }),
+  ]);
+
+  const totalTukinBersih = tukinPeriode.reduce((sum, t) => sum + (t.tukinBersih || 0), 0);
+  const umIkut = umAgregat._count._all;
+  const totalUmRupiah = umAgregat._sum.totalUangMakan ?? 0;
+  const totalLemburRupiah = lemburAgregat._sum.totalUangLembur ?? 0;
+  const totalJamLembur = lemburAgregat._sum.totalJamLembur ?? 0;
 
   const rekeningTukin = await prisma.rekeningPegawai.findMany({
     where: {
@@ -128,58 +205,11 @@ export default async function ExportAdkPage({
     .filter((t) => !punyaRekening.has(t.pegawaiId))
     .map((t) => t.pegawai);
 
-  // 2. DATA UANG MAKAN
-  const pratinjauUm = await dataUangMakanHarian(
-    bln,
-    thn,
-    satkerTerpilih || null,
-    jenisPegawai,
-  );
-  const umRows = await prisma.uangMakan.findMany({
-    where: whereIkutAdk(bln, thn, satkerDipakai, jenisPegawai),
-    select: { id: true, totalUangMakan: true },
-  });
-  const umIkut = umRows.length;
-  const totalUmRupiah = umRows.reduce((sum, u) => sum + (u.totalUangMakan || 0), 0);
-
-  // 3. DATA UANG LEMBUR
-  const pratinjauLembur = await dataUangLemburHarian(
-    bln,
-    thn,
-    satkerTerpilih || null,
-    jenisPegawai,
-  );
-  const lemburRows = await prisma.uangLembur.findMany({
-    where: whereIkutAdk(bln, thn, satkerDipakai, jenisPegawai),
-    select: { id: true, totalUangLembur: true, totalJamLembur: true },
-  });
-  const totalLemburRupiah = lemburRows.reduce((sum, l) => sum + (l.totalUangLembur || 0), 0);
-  const totalJamLembur = lemburRows.reduce((sum, l) => sum + (l.totalJamLembur || 0), 0);
-
-  // 4. UNIT PROGRESS & LOCK STATUS
-  const unitAktif = await prisma.pegawai.findMany({
-    where: { statusPegawai: "AKTIF", sourceSystem: { not: SUMBER_DUMMY } },
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-  });
-  const barisPengiriman = await prisma.pengirimanUnit.findMany({
-    where: { periodeBulan: bln, periodeTahun: thn },
-  });
   const progres = rangkumProgres(
     unitAktif.map((u) => u.satuanKerja),
     new Map(barisPengiriman.map((b) => [b.satuanKerja, b])),
   );
 
-  const belumKirim = {
-    periodeBulan: bln,
-    periodeTahun: thn,
-    pegawai: { satuanKerja: { notIn: satkerBoleh }, sourceSystem: { not: SUMBER_DUMMY } },
-  };
-  const [tukinDraft, umDraft, lemburDraft] = await Promise.all([
-    prisma.tukinCalculation.count({ where: belumKirim }),
-    prisma.uangMakan.count({ where: belumKirim }),
-    prisma.uangLembur.count({ where: belumKirim }),
-  ]);
   const totalApproved = tukinPeriode.length + umIkut + pratinjauLembur.pegawai.length;
   const totalBelumApproved = tukinDraft + umDraft + lemburDraft;
 
@@ -312,7 +342,13 @@ export default async function ExportAdkPage({
 
   // Kartu ringkas: label & angka per tab, bentuknya sama untuk ketiga tab.
   const namaPeriode = `${NAMA_BULAN[bln - 1] ?? bln} ${thn}`;
-  const kartuRingkas: { judul: string; angka: React.ReactNode; sub: string; perhatian?: boolean; nada?: "biru" }[] =
+  const kartuRingkas: {
+    judul: string;
+    angka: React.ReactNode;
+    sub: string;
+    perhatian?: boolean;
+    nada?: "biru";
+  }[] =
     adkDipilih === "tukin"
       ? [
           {
@@ -396,7 +432,13 @@ export default async function ExportAdkPage({
     { kunci: "tukin", label: "Tunjangan Kinerja", jumlah: tukinPeriode.length },
     { kunci: "uang-makan", label: "Uang Makan", jumlah: umIkut },
     ...(TAMPILKAN_ADK_LEMBUR
-      ? [{ kunci: "uang-lembur" as const, label: "Uang Lembur", jumlah: pratinjauLembur.pegawai.length }]
+      ? [
+          {
+            kunci: "uang-lembur" as const,
+            label: "Uang Lembur",
+            jumlah: pratinjauLembur.pegawai.length,
+          },
+        ]
       : []),
   ];
 
@@ -410,79 +452,81 @@ export default async function ExportAdkPage({
   return (
     <main className={`${HALAMAN} space-y-4`}>
       {/* ====================================================================
-          1. KEPALA: judul + tab komponen, filter + unit terkunci, 3 kartu ringkas
+          1. KEPALA: judul + tab komponen DI LUAR kartu (judul menaungi seluruh
+             kartu di halaman ini - permintaan user 2026-12-01), lalu kartu
+             filter + unit terkunci + 3 kartu ringkas
           ==================================================================== */}
-      <section className="card p-5 sm:p-6" aria-label="Export ADK">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">
-              Export ADK
-              <SumberAcuan
-                judulKeterangan="Tentang Berkas ADK"
-                keterangan={[
-                  "Hanya memuat rekap unit yang sudah dikirim & dikunci Kasubag TU.",
-                  "Excel (.xlsx) dan TXT isinya sama persis — TXT muatan yang disetor, Excel untuk verifikasi visual.",
-                  "ADK Tukin memuat rupiah dan dipisah per bank; ADK Uang Makan & Uang Lembur fakta kehadiran harian.",
-                  "Nominal uang makan & lembur dihitung otomatis oleh Web Gaji dari grade/golongan pegawai.",
-                ]}
-                acuan={[
-                  {
-                    aturan: "Template daftar bayar PPABP",
-                    tentang:
-                      "ADK Tukin 21 kolom — NIP, nama, nilai bruto/potongan/bersih, kode bank SPAN & nomor rekening",
-                  },
-                  {
-                    aturan: "Template ADK-UM & ADK-Lembur",
-                    tentang: "Satu baris per pegawai per hari: NIP, tanggal, dan jam untuk lembur",
-                  },
-                  {
-                    aturan: "SBM 2026 item 22.1 & 23.1 (PMK 32/2025)",
-                    tentang: "Tarif uang makan & uang lembur per golongan — dihitung di sisi Web Gaji",
-                  },
-                  {
-                    aturan: "Pemisahan per bank SPAN",
-                    tentang: "SAKTI hanya dapat memproses SPP per kode bank SPAN, jadi ADK Tukin dipecah per bank",
-                  },
-                ]}
-                catatan="Berkas ini adalah PERINTAH BAYAR. Setiap pengunduhan tercatat di jejak audit beserta identitas penariknya."
-              />
-            </h1>
-            <p className="mt-1 text-sm text-muted">
-              Unduh berkas ADK per bank SPAN dari satuan kerja yang telah mengirim dan mengunci rekap.
-            </p>
-          </div>
-
-          {/* Tab komponen - segmented control */}
-          <nav aria-label="Jenis berkas ADK" className="shrink-0">
-            <ul className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1">
-              {TAB.map((t) => {
-                const aktif = t.kunci === adkDipilih;
-                return (
-                  <li key={t.kunci}>
-                    <Link
-                      href={tabHref(t.kunci)}
-                      aria-current={aktif ? "page" : undefined}
-                      className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm no-underline transition ${
-                        aktif ? "bg-navy font-bold text-white shadow-sm" : "font-medium text-ink-2 hover:text-ink"
-                      }`}
-                    >
-                      {t.label}
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${
-                          aktif ? "bg-white/20 text-white" : "bg-surface text-ink-2"
-                        }`}
-                      >
-                        {t.jumlah}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight text-navy sm:text-3xl">
+            Export ADK
+            <SumberAcuan
+              judulKeterangan="Tentang Berkas ADK"
+              keterangan={[
+                "Hanya memuat rekap unit yang sudah dikirim & dikunci Kasubag TU.",
+                "Excel (.xlsx) dan TXT isinya sama persis — TXT muatan yang disetor, Excel untuk verifikasi visual.",
+                "ADK Tukin memuat rupiah dan dipisah per bank; ADK Uang Makan & Uang Lembur fakta kehadiran harian.",
+                "Nominal uang makan & lembur dihitung otomatis oleh Web Gaji dari grade/golongan pegawai.",
+              ]}
+              acuan={[
+                {
+                  aturan: "Template daftar bayar PPABP",
+                  tentang:
+                    "ADK Tukin 21 kolom — NIP, nama, nilai bruto/potongan/bersih, kode bank SPAN & nomor rekening",
+                },
+                {
+                  aturan: "Template ADK-UM & ADK-Lembur",
+                  tentang: "Satu baris per pegawai per hari: NIP, tanggal, dan jam untuk lembur",
+                },
+                {
+                  aturan: "SBM 2026 item 22.1 & 23.1 (PMK 32/2025)",
+                  tentang: "Tarif uang makan & uang lembur per golongan — dihitung di sisi Web Gaji",
+                },
+                {
+                  aturan: "Pemisahan per bank SPAN",
+                  tentang: "SAKTI hanya dapat memproses SPP per kode bank SPAN, jadi ADK Tukin dipecah per bank",
+                },
+              ]}
+              catatan="Berkas ini adalah PERINTAH BAYAR. Setiap pengunduhan tercatat di jejak audit beserta identitas penariknya."
+            />
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            Unduh berkas ADK per bank SPAN dari satuan kerja yang telah mengirim dan mengunci rekap.
+          </p>
         </div>
 
-        <div className="mt-5 grid gap-4 border-t border-line-2 pt-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+        {/* Tab komponen - segmented control */}
+        <nav aria-label="Jenis berkas ADK" className="shrink-0">
+          <ul className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2 p-1">
+            {TAB.map((t) => {
+              const aktif = t.kunci === adkDipilih;
+              return (
+                <li key={t.kunci}>
+                  <Link
+                    href={tabHref(t.kunci)}
+                    aria-current={aktif ? "page" : undefined}
+                    className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm no-underline transition ${
+                      aktif ? "bg-navy font-bold text-white shadow-sm" : "font-medium text-ink-2 hover:text-ink"
+                    }`}
+                  >
+                    {t.label}
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                        aktif ? "bg-white/20 text-white" : "bg-surface text-ink-2"
+                      }`}
+                    >
+                      {t.jumlah}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </header>
+
+      <section className="card p-5 sm:p-6" aria-label="Filter dan ringkasan ADK">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
           <div className="rounded-xl border border-line bg-surface-2/60 p-4">
             <FilterAdk
               satkerList={satkerBoleh}
@@ -725,6 +769,7 @@ export default async function ExportAdkPage({
           ==================================================================== */}
       <PapanProgres
         progres={progres}
+        komponen={komponenAdk}
         periodeBulan={bln}
         periodeTahun={thn}
         bolehKembalikan={canKembalikanRekapUnit(authUser)}

@@ -5,7 +5,7 @@ import { catatGalat, pesanGalatAwam } from "../../../../lib/koneksi/galatSumber"
 export const dynamic = "force-dynamic";
 
 // Daftar putih eksplisit: field di luar ini dibuang sebelum sampai ke aksi.
-const FIELD_KIRIM = ["bulan", "tahun", "pernyataan", "catatan"] as const;
+const FIELD_KIRIM = ["bulan", "tahun", "pernyataan", "catatan", "komponen"] as const;
 
 /**
  * POST /api/kasubag/kirim - kirim rekap unit ke PPABP. satuanKerja SENGAJA tidak diteruskan (diambil aksi dari sesi).

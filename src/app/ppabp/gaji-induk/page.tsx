@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../lib/prisma";
@@ -70,7 +71,7 @@ export default async function RiwayatGajiPage({
     : { id: "___tidak-ada___" };
 
   const [satuanKerjaRows, agregat, barisList] = await Promise.all([
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
+    daftarSatuanKerja(),
     prisma.gajiInduk.aggregate({
       where,
       _count: { _all: true },

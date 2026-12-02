@@ -5,21 +5,8 @@ import { RiHistoryLine } from "react-icons/ri";
 import { PenampilBukti } from "../../../../components/shared/PenampilBukti";
 import type { TautanBukti } from "../../../../components/shared/TautanBuktiKoreksi";
 
-/** Nama event untuk membuka form koreksi tanggal tertentu dari luar sel Koreksi. */
 export const EVENT_BUKA_KOREKSI = "gajihub:buka-koreksi";
 
-/**
- * Sel jam (masuk/pulang) di tabel Rincian harian.
- *
- * Jam yang dikoreksi tampil sebagai PIL KUNING. Saat disorot (atau difokus
- * lewat keyboard) muncul kotak gelap "Rincian koreksi" berisi jam awal
- * e-Presensi, jam koreksi, pengoreksi, tautan bukti, dan "Ubah koreksi"
- * (desain user 2026-11-16).
- *
- * Kotaknya ber-`position: fixed` yang dihitung dari posisi pil, karena
- * pembungkus tabel ber-`overflow-x-auto` memotong apa pun yang keluar dari
- * batasnya - termasuk tooltip di baris paling atas.
- */
 export function SelJamKoreksi({
   asli,
   koreksi,
@@ -34,7 +21,6 @@ export function SelJamKoreksi({
   asli: string;
   koreksi: string | null;
   sisi: "masuk" | "pulang";
-  /** Mis. "05/10 Senin". */
   tanggalLabel: string;
   oleh: string | null;
   belumDiterapkan: boolean;
@@ -54,8 +40,6 @@ export function SelJamKoreksi({
     const r = pilRef.current?.getBoundingClientRect();
     if (r) setPosisi({ x: r.left + r.width / 2, y: r.top });
   };
-  // Jeda kecil supaya kursor sempat berpindah dari pil ke kotaknya (tautan
-  // bukti di dalamnya harus bisa diklik).
   const tutup = () => {
     tutupRef.current = setTimeout(() => setPosisi(null), 150);
   };

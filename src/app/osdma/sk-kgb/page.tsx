@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount } from "../../../auth/getSessionAccount";
 import { canApproveSkKgb, type AuthUser } from "../../../auth/permissions";
@@ -8,7 +8,7 @@ import { approveSkKgbAction } from "./actions";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
 import { resolveSatuanKerjaListUntukFilter } from "../../dashboardScope";
 import { GrDocument } from "react-icons/gr";
-import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiFilter } from "react-icons/fi";
+import { FiClock, FiCheckCircle, FiXCircle, FiFilter } from "react-icons/fi";
 import { RiShieldCheckLine } from "react-icons/ri";
 
 export const dynamic = "force-dynamic";
@@ -35,11 +35,7 @@ export default async function OsdmaSkKgbPage({
   }
 
   const [satuanKerjaRows, skKgbListAll] = await Promise.all([
-    prisma.pegawai.findMany({
-      distinct: ["satuanKerja"],
-      select: { satuanKerja: true },
-      orderBy: { satuanKerja: "asc" },
-    }),
+    daftarSatuanKerja(),
     prisma.skKgb.findMany({
       include: { pegawai: true },
       orderBy: { createdAt: "desc" },
@@ -72,13 +68,6 @@ export default async function OsdmaSkKgbPage({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/osdma"
-                className="flex size-8 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:text-ink transition shadow-2xs"
-                title="Kembali ke Dashboard OSDMA"
-              >
-                <FiArrowLeft className="size-4" />
-              </Link>
               <h1 className="text-2xl font-black tracking-tight text-ink sm:text-3xl">
                 Approval SK KGB
               </h1>

@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import { adalahKomponenKirim, LABEL_KOMPONEN_KIRIM } from "../business-logic/pengirimanUnit";
 import type { AuthUser } from "../auth/permissions";
 import { NAMA_BULAN } from "../lib/format/bulan";
 import { ambilDataAman, jelaskanAudit, samarkanAngkaPanjang } from "../lib/kabar/kalimatAudit";
@@ -187,14 +188,14 @@ export async function ambilNotifikasi(
         where: { satuanKerja: satkerEfektif, status: "DIKEMBALIKAN" },
         orderBy: { dikembalikanPada: "desc" },
         take: 3,
-        select: { periodeBulan: true, periodeTahun: true, alasanKembali: true },
+        select: { komponen: true, periodeBulan: true, periodeTahun: true, alasanKembali: true },
       }),
       prisma.banding.count({ where: { status: "DIAJUKAN", ...filterPegawai } }),
     ]);
     for (const d of dikembalikan) {
       hasil.push({
-        id: `kembali-${d.periodeTahun}-${d.periodeBulan}`,
-        teks: `Rekap ${labelPeriodeKabar(d.periodeBulan, d.periodeTahun)} dikembalikan PPABP`,
+        id: `kembali-${d.periodeTahun}-${d.periodeBulan}-${d.komponen}`,
+        teks: `Rekap ${adalahKomponenKirim(d.komponen) ? `${LABEL_KOMPONEN_KIRIM[d.komponen]} ` : ""}${labelPeriodeKabar(d.periodeBulan, d.periodeTahun)} dikembalikan PPABP`,
         keterangan: d.alasanKembali
           ? samarkanAngkaPanjang(d.alasanKembali)
           : "Perbaiki datanya lalu kirim ulang.",
@@ -220,7 +221,7 @@ export async function ambilNotifikasi(
         where: { status: "TERKIRIM", ...(satkerEfektif ? { satuanKerja: satkerEfektif } : {}) },
         orderBy: { dikirimPada: "desc" },
         take: 500,
-        select: { satuanKerja: true, periodeBulan: true, periodeTahun: true, dikirimPada: true },
+        select: { satuanKerja: true, komponen: true, periodeBulan: true, periodeTahun: true, dikirimPada: true },
       }),
       // Rekonsiliasi tidak punya relasi Prisma ke Pegawai (pegawaiId cuma
       // string), jadi TIDAK bisa difilter per satker di query. Saat daftar
@@ -246,6 +247,7 @@ export async function ambilNotifikasi(
       const menunggu = rekapMenungguProses(
         terkirim.map((k) => ({
           satuanKerja: k.satuanKerja,
+          komponen: k.komponen,
           bulan: k.periodeBulan,
           tahun: k.periodeTahun,
           dikirimPada: k.dikirimPada,
@@ -265,7 +267,7 @@ export async function ambilNotifikasi(
     if (rekonPerluTangani > 0) {
       hasil.push({
         id: "rekonsiliasi",
-        teks: `${rekonPerluTangani} rekonsiliasi perlu ditangani`,
+        teks: `${rekonPerluTangani} keputusan pembayaran perlu diambil`,
         keterangan: "Ada selisih atau banding yang menahan pembayaran.",
         href: "/ppabp/banding",
         nada: "danger",

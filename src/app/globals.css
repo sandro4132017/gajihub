@@ -195,6 +195,12 @@
    var() di gaya inline. Tema halaman boleh menimpanya.
    =========================================================================== */
 :root {
+  /* TEMPO ANIMASI DASHBOARD (permintaan user 2026-12-01: "kenceng kek
+     sirkuit"). Pengali durasi DAN jeda seluruh animasi masuk dashboard
+     (.gj-masuk, .gj-batang, .gj-bar, grafik, jeda inline). 1 = tempo lama.
+     WAJIB sama dengan TEMPO_ANIMASI di src/lib/format/tempoAnimasi.ts. */
+  --tempo: 1.8;
+
   --cahaya-1-latar: rgba(240, 180, 190, 0.38);
   --cahaya-1-ikon-latar: #fbeaed;
   --cahaya-1-ikon-warna: #a8475c;
@@ -428,7 +434,7 @@ html {
 
 
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-45;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-45 enabled:active:scale-[0.97] motion-reduce:enabled:active:scale-100;
   }
   .btn-primary {
     @apply bg-teal text-white hover:bg-teal-deep;
@@ -864,42 +870,44 @@ html {
      inline per batang, jadi satu kelas ini cukup untuk seluruh grafik. */
   .gj-batang {
     height: var(--tinggi-batang);
-    animation: gj-batang-tumbuh 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: gj-batang-tumbuh calc(560ms * var(--tempo)) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   /* Blok isi halaman naik + pudar-masuk. Jaraknya sengaja pendek (14px):
      gerakan masuk yang jauh membuat halaman terasa "melompat" tiap kali dibuka,
      dan dashboard ini dibuka berkali-kali sehari oleh orang yang sama. */
   .gj-masuk {
-    animation: gj-masuk 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    /* 500ms x tempo 1.8 = 900ms - SAMA dengan blok halaman biasa (.isi-halaman main > *),
+       supaya dashboard dan halaman lain masuk dengan irama yang sama. */
+    animation: gj-masuk calc(500ms * var(--tempo)) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   /* Pudar saja - untuk yang tidak boleh ikut bergeser, mis. bidang arsir di
      bawah garis sparkline yang posisinya harus tetap menempel ke garisnya. */
   .gj-muncul {
-    animation: gj-muncul 520ms ease-out backwards;
+    animation: gj-muncul calc(520ms * var(--tempo)) ease-out backwards;
   }
 
   .gj-bar {
     width: var(--lebar-bar);
-    animation: gj-bar-isi 760ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: gj-bar-isi calc(760ms * var(--tempo)) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   .gj-garis {
     stroke-dasharray: 1;
     stroke-dashoffset: 0;
-    animation: gj-garis-gambar 900ms ease-out backwards;
+    animation: gj-garis-gambar calc(900ms * var(--tempo)) ease-out backwards;
   }
 
   .gj-cincin {
     stroke-dasharray: 1;
     stroke-dashoffset: var(--sisa-cincin);
-    animation: gj-cincin-isi 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: gj-cincin-isi calc(900ms * var(--tempo)) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   .gj-donat {
     stroke-dasharray: var(--busur-donat) var(--keliling-donat);
-    animation: gj-donat-isi 620ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: gj-donat-isi calc(620ms * var(--tempo)) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 
   /* --- Hiasan latar --------------------------------------------------
@@ -986,5 +994,259 @@ html {
   .gj-masuk,
   .gj-muncul {
     animation: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   MIKRO-INTERAKSI (permintaan user 2026-12-01)
+   --------------------------------------------------------------------------
+   Umpan balik kecil, bukan hiasan: tiap gerakan menjawab "aksi saya
+   diterima" atau "ini tombol apa". Tidak ada yang berulang tanpa henti -
+   di aplikasi gaji, perhatian harus ke angka.
+
+   .tip[data-tip]  Tooltip untuk tombol IKON SAJA. Menggantikan `title`
+                   bawaan browser yang muncul lambat (~1 detik) dan kaku.
+                   Tombolnya tetap wajib ber-aria-label - pembaca layar
+                   tidak membaca ::after.
+   .tutup-putar    Tombol X: ikonnya berputar seperempat saat disorot.
+   -------------------------------------------------------------------------- */
+@layer components {
+  .tip {
+    position: relative;
+  }
+  .tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    z-index: 30;
+    transform: translate(-50%, 4px);
+    white-space: nowrap;
+    border-radius: 0.375rem;
+    background: var(--color-navy);
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #fff;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 150ms ease-out,
+      transform 150ms ease-out;
+  }
+  .tip:hover::after,
+  .tip:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 120ms;
+  }
+
+  .tutup-putar svg {
+    transition: transform 200ms ease-out;
+  }
+  .tutup-putar:hover svg,
+  .tutup-putar:focus-visible svg {
+    transform: rotate(90deg);
+  }
+}
+
+/* Kurangi gerakan: tooltip tinggal memudar di tempat, X tidak berputar. */
+@media (prefers-reduced-motion: reduce) {
+  .tip::after,
+  .tip:hover::after,
+  .tip:focus-visible::after {
+    transform: translate(-50%, 0);
+  }
+  .tutup-putar:hover svg,
+  .tutup-putar:focus-visible svg {
+    transform: none;
+  }
+}
+
+/* Panel Kabar - tiap bagian isi menyusul tirai dengan jarak bertingkat
+   (makin bawah makin jauh), lalu mendarat bersamaan. Meniru daftar menu
+   unseen.co. Jaraknya hanya berlaku SAAT tertutup; terbuka = semua di 0. */
+@layer components {
+  .tirai-isi > * {
+    transition: transform 800ms cubic-bezier(0.87, 0, 0.13, 1);
+  }
+  [data-buka="false"] .tirai-isi > :nth-child(1) {
+    transform: translateX(24px);
+  }
+  [data-buka="false"] .tirai-isi > :nth-child(2) {
+    transform: translateX(56px);
+  }
+  [data-buka="false"] .tirai-isi > :nth-child(3) {
+    transform: translateX(88px);
+  }
+  [data-buka="false"] .tirai-isi > :nth-child(n + 4) {
+    transform: translateX(120px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tirai-isi > *,
+  [data-buka="false"] .tirai-isi > * {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   PERPINDAHAN HALAMAN (permintaan user 2026-12-01: "masih keras")
+   --------------------------------------------------------------------------
+   MURNI CSS, tanpa library dan tanpa me-remount apa pun: animasi CSS jalan
+   sendiri tiap kali sebuah elemen BARU dipasang. Pindah halaman memasang
+   <main> baru -> isinya memudar naik. Ganti filter/paginasi di halaman yang
+   sama TIDAK memasang <main> baru (React memakai ulang elemennya) -> tidak
+   beranimasi, dan memang tidak boleh: tabel yang berkedip tiap filter diubah
+   justru mengganggu.
+
+   Kerangka (loading.tsx, aria-busy) cukup memudar cepat - ia hanya pengganti
+   sementara. Sidebar dan topbar tidak ikut bergerak karena ada di luar
+   .isi-halaman.
+
+   Sesudah selesai, transform kembali `none` - penting, karena transform yang
+   tertinggal di <main> akan menjadi "containing block" bagi modal
+   position:fixed di dalamnya.
+   -------------------------------------------------------------------------- */
+@keyframes gj-halaman-masuk {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* MASUK PER KARTU (permintaan user 2026-12-01): bukan <main> sekaligus,
+   tapi tiap blok teratasnya (judul, kartu ringkasan, form, tabel) menyusul
+   satu per satu 150ms. Blok yang berupa GRID (deret kartu metrik) ikut
+   memecah anak-anaknya, jadi kartu di dalamnya pun berurutan.
+
+   Blok yang sudah punya animasi sendiri (.gj-masuk, dengan jeda yang diatur
+   halamannya) DILEWATI supaya tidak beranimasi dua kali. */
+.isi-halaman main > :not(.gj-masuk),
+.isi-halaman main > .grid:not(.gj-masuk) > :not(.gj-masuk) {
+  animation: gj-halaman-masuk 900ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--urut, 0) * 150ms);
+}
+.isi-halaman main > :nth-child(2) { --urut: 1; }
+.isi-halaman main > :nth-child(3) { --urut: 2; }
+.isi-halaman main > :nth-child(4) { --urut: 3; }
+.isi-halaman main > :nth-child(5) { --urut: 4; }
+.isi-halaman main > :nth-child(n + 6) { --urut: 5; }
+/* Kartu di dalam grid: mulai dari urutan grid-nya, lalu bertambah 110ms. */
+.isi-halaman main > .grid:not(.gj-masuk) > :not(.gj-masuk) {
+  animation-delay: calc(var(--urut, 0) * 150ms + var(--urut-kartu, 0) * 110ms);
+}
+.isi-halaman main > .grid > :nth-child(2) { --urut-kartu: 1; }
+.isi-halaman main > .grid > :nth-child(3) { --urut-kartu: 2; }
+.isi-halaman main > .grid > :nth-child(4) { --urut-kartu: 3; }
+.isi-halaman main > .grid > :nth-child(n + 5) { --urut-kartu: 4; }
+/* Grid sendiri tidak bergerak - yang bergerak kartu-kartunya. */
+.isi-halaman main > .grid:not(.gj-masuk) {
+  animation: none;
+}
+/* Kerangka loading cukup memudar sekaligus. */
+.isi-halaman main[aria-busy="true"],
+.isi-halaman main[aria-busy="true"] > * {
+  animation: gj-muncul 300ms ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .isi-halaman main > *,
+  .isi-halaman main > .grid > * {
+    animation-name: gj-muncul;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   TIRAI PINDAH HALAMAN - "wipe mask" + zoom (lihat TiraiHalaman.tsx)
+   --------------------------------------------------------------------------
+   Tutup: panel navy menyapu dari bawah ke atas, isi lama sedikit mengecil
+   dan meredup. Buka: panel tersingkap ke atas, isi baru turun skala dari
+   sedikit membesar ke ukuran asli. Durasi di sini WAJIB sama dengan
+   LAMA_TUTUP / LAMA_BUKA di komponennya.
+
+   z-index 45: di atas isi, DI BAWAH sidebar (z-50) - navigasi tetap terlihat
+   dan bisa diklik selama tirai menutup.
+   -------------------------------------------------------------------------- */
+/* Tirai TURUN dari atas lalu terus turun keluar: bagian ATAS halaman yang
+   tersingkap lebih dulu, searah urutan masuk kartu (atas -> bawah). Kalau
+   arahnya terbalik, kartu teratas sudah selesai masuk di balik tirai dan
+   iramanya tidak nyambung (masukan user 2026-12-01). */
+@keyframes gj-tirai-tutup {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes gj-tirai-buka {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+@keyframes gj-zoom-masuk {
+  from {
+    opacity: 0.4;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tirai-halaman {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  background: var(--color-navy);
+}
+.tirai-tutup {
+  animation: gj-tirai-tutup 450ms cubic-bezier(0.76, 0, 0.24, 1) both;
+}
+.tirai-buka {
+  pointer-events: none;
+  animation: gj-tirai-buka 600ms cubic-bezier(0.76, 0, 0.24, 1) both;
+}
+.tirai-halaman__merek {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+.tirai-tutup .tirai-halaman__merek {
+  animation: gj-muncul 450ms ease-out 150ms backwards;
+}
+html[data-tirai="tutup"] .isi-halaman {
+  transform: scale(0.97);
+  transform-origin: 50% 0;
+  opacity: 0.5;
+  transition:
+    transform 450ms cubic-bezier(0.76, 0, 0.24, 1),
+    opacity 450ms ease;
+}
+/* Halaman baru sering sudah terpasang SELAGI tirai menutup. Animasi kartunya
+   ditahan di keadaan awal sampai tirai mulai tersingkap - kalau tidak, kartu
+   sudah selesai masuk di balik tirai dan tidak ada yang terlihat bergerak. */
+html[data-tirai="tutup"] .isi-halaman main *,
+html[data-tirai="tutup"] .isi-halaman main {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tirai-halaman {
+    display: none;
+  }
+  html[data-tirai] .isi-halaman {
+    transform: none;
+    opacity: 1;
   }
 }

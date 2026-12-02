@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import { prisma } from "../../../lib/prisma";
 import { canAjukanKalkulasiTukinMassalUnit, canExportRekapUnit, canKoreksiJamPresensi } from "../../../auth/permissions";
 import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
@@ -23,10 +24,16 @@ import { alasanDariKode, petunjukKemungkinanKeluar } from "../../../business-log
 import { spklBerlakuDiPeriode } from "../../../lib/lembur/perintahPeriode";
 import Link from "next/link";
 import {
+  barisKomponen,
+  barisWakil,
+  KOMPONEN_KIRIM,
   cekBolehKirim,
+  statusPerKomponen,
   statusUnit,
+  terkunciApaPun,
   TABEL_WAJIB_DIVERIFIKASI,
   type JenisTabelKalkulasi,
+  type KomponenKirim,
 } from "../../../business-logic/pengirimanUnit";
 import {
   URUTAN_SPTJM,
@@ -60,7 +67,7 @@ import { TabelTukinRingkas } from "./TabelTukinRingkas";
 import { TabelUangMakan } from "./TabelUangMakan";
 import { TabelKoreksiLemburRinci } from "./TabelKoreksiLemburRinci";
 import { TahapTteSptjm, type DokumenSptjmTampil } from "./TahapTteSptjm";
-import { TahapPengiriman } from "./TahapPengiriman";
+import { TahapPengiriman, type PanelKirim } from "./TahapPengiriman";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
 import { muatHariLiburPeriode } from "../../../lib/hariLibur";
 
@@ -97,11 +104,7 @@ export default async function KalkulasiUnitPage({
   }
   const { authUser, satkerEfektif } = akses;
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(authUser, satuanKerjaRows.map((r) => r.satuanKerja));
 
   if (!satkerEfektif) {
@@ -149,17 +152,21 @@ export default async function KalkulasiUnitPage({
 
   // Keadaan pengiriman unit periode ini. Menentukan: chip di kepala, boleh-
   // tidaknya tombol Kirim, dan kapan TTE SPTJM dianggap basi.
-  const barisPengiriman = await prisma.pengirimanUnit.findUnique({
-    where: {
-      satuanKerja_periodeBulan_periodeTahun: {
-        satuanKerja: satkerEfektif,
-        periodeBulan,
-        periodeTahun,
-      },
-    },
+  //
+  // Per komponen (keputusan user 2026-12-01): `kirimPerKomponen` untuk panel
+  // kirim & kunci tiap komponen; `kirimStatus` = keadaan gabungan untuk chip
+  // kepala dan hal yang membentuk kedua komponen (presensi, pengecualian).
+  const barisPengiriman = await prisma.pengirimanUnit.findMany({
+    where: { satuanKerja: satkerEfektif, periodeBulan, periodeTahun },
   });
-  const kirimStatus = statusUnit(barisPengiriman);
-  const dikembalikanPada = barisPengiriman?.dikembalikanPada ?? null;
+  const kirimPerKomponen = statusPerKomponen(barisPengiriman);
+  const kirimStatus = statusUnit(barisWakil(barisPengiriman));
+  const terkunciSemua = terkunciApaPun(barisPengiriman);
+  const dikembalikanPada = barisWakil(barisPengiriman)?.dikembalikanPada ?? null;
+  const dikembalikanPadaPerKomponen = {
+    TUKIN: barisKomponen(barisPengiriman, "TUKIN")?.dikembalikanPada ?? null,
+    UANG_MAKAN: barisKomponen(barisPengiriman, "UANG_MAKAN")?.dikembalikanPada ?? null,
+  };
 
   // Centang "sudah saya periksa" per tabel. Dibaca dari database - sumber yang
   // SAMA dengan yang ditagih server saat Kirim ditekan, supaya tombol yang
@@ -422,6 +429,7 @@ export default async function KalkulasiUnitPage({
   const tte = ringkasSyaratTte({
     dokumen: dokumenTerbaru,
     dikembalikanPada,
+    dikembalikanPadaPerKomponen,
     lemburWajib: TAMPILKAN_NOMINAL_LEMBUR,
     dihitungTerakhir,
   });
@@ -534,29 +542,76 @@ export default async function KalkulasiUnitPage({
     pegawaiAktif.map((p) => ({ nip: p.nip, nama: p.nama, tukinBersih: p.tukinCalc[0]?.tukinBersih ?? null })),
   );
 
-  const checklist = susunChecklist({
-    tte,
-    nominalNol,
-    totalPegawai: pegawaiAktif.length,
-    jumlahKalkulasi,
-    jumlahBasi: jumlahPerluHitungUlang,
-    tabelDiverifikasi,
-  });
   // GERBANG YANG SAMA dengan kirimRekapUnitAction di server. Pembaginya
   // `pegawaiAktif` (tanpa yang dikecualikan) - WAJIB sama dengan hitungan di
   // server, kalau berbeda tombolnya menyala tapi server menolak.
-  const alasanTertahan = cekBolehKirim(
-    {
+  //
+  // PER KOMPONEN (keputusan user 2026-12-01). Uang Makan: cacah = baris uang
+  // makan, basi = presensi diunggah ulang sesudah dihitung - persis yang
+  // ditagih server. `dihitungTerakhir` ikut dioper supaya SPTJM yang basi
+  // karena hitung ulang tidak menyalakan tombol yang lalu ditolak server.
+  const jumlahUangMakanAktif = pegawaiAktif.filter((p) => p.uangMakan.length > 0).length;
+  const jumlahUangMakanBasi = pegawaiAktif.filter((p) => {
+    const um = p.uangMakan[0];
+    const rk = p.rekapPresensi[0];
+    return um && rk && rk.diunggahPada > um.calculatedAt;
+  }).length;
+  const cekKomponen = (komponen: KomponenKirim) =>
+    cekBolehKirim(
+      {
+        totalPegawai: pegawaiAktif.length,
+        jumlahKalkulasi: komponen === "TUKIN" ? jumlahKalkulasi : jumlahUangMakanAktif,
+        tabelDiverifikasi,
+        // Punya baris TIDAK SAMA DENGAN siap kirim: baris yang sumbernya
+        // sudah berubah atau dihapus tetap berdiri dengan angka lama.
+        jumlahBasi: komponen === "TUKIN" ? jumlahPerluHitungUlang : jumlahUangMakanBasi,
+        komponen,
+        sptjm: {
+          dokumen: dokumenTerbaru,
+          dikembalikanPada: barisKomponen(barisPengiriman, komponen)?.dikembalikanPada ?? null,
+          komponen,
+          lemburWajib: TAMPILKAN_NOMINAL_LEMBUR,
+          dihitungTerakhir,
+        },
+      },
+      kirimPerKomponen[komponen],
+    ).alasan;
+  const alasanTertahanPerKomponen: Record<KomponenKirim, string | null> = {
+    TUKIN: cekKomponen("TUKIN"),
+    UANG_MAKAN: cekKomponen("UANG_MAKAN"),
+  };
+
+  // Panel Tahap 4 per komponen - checklist dari business-logic yang sama,
+  // dengan TTE & cacah milik komponen itu. Validasi nominal nol hanya Tukin.
+  const panelKirim: PanelKirim[] = KOMPONEN_KIRIM.map((komponen) => {
+    const st = kirimPerKomponen[komponen];
+    const tteKomponen = ringkasSyaratTte({
+      dokumen: dokumenTerbaru,
+      dikembalikanPada: barisKomponen(barisPengiriman, komponen)?.dikembalikanPada ?? null,
+      komponen,
+      lemburWajib: TAMPILKAN_NOMINAL_LEMBUR,
+      dihitungTerakhir,
+    });
+    const jumlah = komponen === "TUKIN" ? jumlahKalkulasi : jumlahUangMakanAktif;
+    const butir = susunChecklist({
+      tte: tteKomponen,
+      nominalNol,
       totalPegawai: pegawaiAktif.length,
-      jumlahKalkulasi,
+      jumlahKalkulasi: jumlah,
+      jumlahBasi: komponen === "TUKIN" ? jumlahPerluHitungUlang : jumlahUangMakanBasi,
       tabelDiverifikasi,
-      // Punya baris Tukin TIDAK SAMA DENGAN siap kirim: baris yang sumbernya
-      // sudah berubah atau dihapus tetap berdiri dengan angka lama.
-      jumlahBasi: jumlahPerluHitungUlang,
-      sptjm: { dokumen: dokumenTerbaru, dikembalikanPada, lemburWajib: TAMPILKAN_NOMINAL_LEMBUR },
-    },
-    kirimStatus,
-  ).alasan;
+    }).filter((b) => komponen === "TUKIN" || b.kunci !== "NOMINAL_NOL");
+    return {
+      komponen,
+      keadaan: st.keadaan,
+      terkunci: st.terkunci,
+      alasanKembali: st.keadaan === "DIKEMBALIKAN" ? st.alasanKembali : null,
+      jumlahKalkulasi: jumlah,
+      checklist: butir,
+      daftarNominalNol: komponen === "TUKIN" ? nominalNol.nol.map((n) => n.nama) : [],
+      alasanTertahan: alasanTertahanPerKomponen[komponen],
+    };
+  });
 
   const stepper = susunStepper({
     kesiapan: ringkasKesiapan,
@@ -726,7 +781,9 @@ export default async function KalkulasiUnitPage({
           paramPaginasi={paramPaginasiLembur.toString()}
           periodeBulan={periodeBulan}
           periodeTahun={periodeTahun}
-          terkunci={kirimStatus.terkunci}
+          // Koreksi jam lembur mengubah presensi: terkunci kalau komponen mana
+          // pun sudah terkirim (sama dengan server).
+          terkunci={terkunciSemua}
           bolehKoreksi={canKoreksiJamPresensi(authUser, satkerEfektif)}
           hanyaPegawaiId={q ? pegawaiTersaring.map((p) => p.id) : undefined}
           baris={barisLembur}
@@ -772,6 +829,7 @@ export default async function KalkulasiUnitPage({
         periodeTahun={periodeTahun}
         satuanKerjaList={satuanKerjaList}
         keadaan={kirimStatus.keadaan}
+        keadaanPerKomponen={{ TUKIN: kirimPerKomponen.TUKIN.keadaan, UANG_MAKAN: kirimPerKomponen.UANG_MAKAN.keadaan }}
         hrefExport={
           bolehExportRekap
             ? `/kasubag/kalkulasi/export?bulan=${periodeBulan}&tahun=${periodeTahun}&satker=${encodeURIComponent(satkerEfektif)}`
@@ -835,7 +893,8 @@ export default async function KalkulasiUnitPage({
           alasan: alasanDariKode(x.alasanKode)?.label ?? x.alasanKode,
           penjelasan: x.penjelasan,
         }))}
-        terkunci={kirimStatus.terkunci}
+        // Pengecualian mengubah daftar pegawai semua komponen.
+        terkunci={terkunciSemua}
       />
 
       <TahapKalkulasi
@@ -861,6 +920,8 @@ export default async function KalkulasiUnitPage({
             periodeTahun={periodeTahun}
             jumlahBelumPunyaPredikat={belumPunyaPredikat.length}
             namaBulan={namaBulan}
+            terkunciTukin={kirimPerKomponen.TUKIN.terkunci}
+            terkunciUangMakan={kirimPerKomponen.UANG_MAKAN.terkunci}
           />
         }
         kontrolVerifikasi={null}
@@ -888,16 +949,10 @@ export default async function KalkulasiUnitPage({
           terkunci={kirimStatus.terkunci}
         />
         <TahapPengiriman
-          keadaan={kirimStatus.keadaan}
-          terkunci={kirimStatus.terkunci}
-          alasanKembali={kirimStatus.keadaan === "DIKEMBALIKAN" ? kirimStatus.alasanKembali : null}
+          panel={panelKirim}
           periodeBulan={periodeBulan}
           periodeTahun={periodeTahun}
           satuanKerja={satkerEfektif}
-          jumlahKalkulasi={jumlahKalkulasi}
-          checklist={checklist}
-          daftarNominalNol={nominalNol.nol.map((n) => n.nama)}
-          alasanTertahan={alasanTertahan}
         />
       </div>
 

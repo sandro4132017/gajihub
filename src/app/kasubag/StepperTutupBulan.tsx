@@ -81,7 +81,7 @@ export function StepperTutupBulan({
   return (
     <section
       className="gj-masuk rounded-2xl border border-line bg-surface p-5 shadow-xs"
-      style={{ animationDelay: "120ms" }}
+      style={{ animationDelay: "calc(120ms * var(--tempo))" }}
     >
       <div className="flex items-center justify-between border-b border-line-2 pb-3">
         <h2 className="text-sm font-bold text-ink">Langkah tutup bulan</h2>

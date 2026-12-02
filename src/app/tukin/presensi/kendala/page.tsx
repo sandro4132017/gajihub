@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "../../../../lib/prisma";
+import { daftarSatuanKerja } from "../../../../lib/daftarSatuanKerja";
 import { getSessionAccount } from "../../../../auth/getSessionAccount";
 import { canKelolaKendalaEpresensi, type AuthUser } from "../../../../auth/permissions";
 import { AksesDitolak } from "../../../../components/feedback/AksesDitolak";
@@ -132,12 +133,7 @@ export default async function KendalaEpresensiPage({
   }
 
   const daftarSatker = (
-    await prisma.pegawai.findMany({
-      where: { statusPegawai: "AKTIF" },
-      select: { satuanKerja: true },
-      distinct: ["satuanKerja"],
-      orderBy: { satuanKerja: "asc" },
-    })
+    await daftarSatuanKerja(true)
   )
     .map((p) => p.satuanKerja)
     .filter((s): s is string => Boolean(s));

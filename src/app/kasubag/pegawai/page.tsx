@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import { prisma } from "../../../lib/prisma";
 import { canViewRekapUnitKerja, canEditDataPegawai } from "../../../auth/permissions";
 import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
@@ -39,11 +40,7 @@ export default async function RosterPegawaiUnitPage({
   }
   const { authUser, satkerEfektif } = akses;
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)

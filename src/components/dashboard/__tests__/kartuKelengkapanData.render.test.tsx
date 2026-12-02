@@ -106,8 +106,8 @@ describe("KartuKelengkapanData - render", () => {
 
   it("batang terbesar selebar 100% dan batang kecil punya lantai", () => {
     const html = render(LIMA_BERBEDA);
-    expect(html).toContain("width:100%");
-    expect(html).toContain("width:2%");
+    expect(html).toContain("--lebar-bar:100%");
+    expect(html).toContain("--lebar-bar:2%");
   });
 
   it("nilai 0 tidak dirender", () => {

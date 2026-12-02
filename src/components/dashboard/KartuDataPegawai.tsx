@@ -357,7 +357,7 @@ export function KartuKelengkapanData({
             aria-label="Data yang menghalangi pembayaran, diurutkan dari yang terbanyak"
             className="divide-y divide-line-2"
           >
-            {kekurangan.map((x) => (
+            {kekurangan.map((x, i) => (
               // Urutan DOM = urutan baca di layar sempit: label + angka, batang,
               // keterangan, tautan. Dari sm elemen yang sama ditempatkan ke tiga
               // kolom [label+keterangan | batang | angka+tautan] tanpa duplikasi.
@@ -373,9 +373,15 @@ export function KartuKelengkapanData({
                   aria-hidden="true"
                   className="col-span-2 h-2 self-center rounded-full bg-line-2 sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1"
                 >
+                  {/* Batang memanjang dari kiri, berurutan dari atas (.gj-bar). */}
                   <div
-                    className="h-2 rounded-full bg-gold-deep"
-                    style={{ width: `${lebarBatangPersen(x.jumlah, maks)}%` }}
+                    className="gj-bar h-2 rounded-full bg-gold-deep"
+                    style={
+                      {
+                        "--lebar-bar": `${lebarBatangPersen(x.jumlah, maks)}%`,
+                        animationDelay: `calc(${300 + i * 90}ms * var(--tempo))`,
+                      } as React.CSSProperties
+                    }
                   />
                 </div>
                 <p className="col-span-2 text-[11px] leading-relaxed text-muted sm:col-span-1 sm:col-start-1 sm:row-start-2">

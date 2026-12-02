@@ -20,6 +20,11 @@ import {
   statusUnit,
   TABEL_KALKULASI,
   type JenisTabelKalkulasi,
+  adalahKomponenKirim,
+  barisKomponen,
+  LABEL_KOMPONEN_KIRIM,
+  TABEL_PER_KOMPONEN,
+  KOMPONEN_TABEL,
 } from "../../../business-logic/pengirimanUnit";
 import { pilihDokumenTerbaru } from "../../../business-logic/sptjmUnit";
 import { TAMPILKAN_NOMINAL_LEMBUR } from "../../../lib/format/tampilUangLembur";
@@ -61,6 +66,12 @@ export async function kirimRekapUnitAction(
     return { error: "Peran kamu tidak berwenang mengirim rekap unit." };
   }
 
+  // KOMPONEN yang dikirim (keputusan user 2026-12-01): Tukin dan Uang Makan &
+  // Lembur dikirim terpisah. Whitelist - nilai dari form tidak dipercaya.
+  const komponen = String(formData.get("komponen") ?? "");
+  if (!adalahKomponenKirim(komponen)) return { error: "Komponen rekap tidak dikenali." };
+  const labelKomponen = LABEL_KOMPONEN_KIRIM[komponen];
+
   const kunciPeriode = {
     satuanKerja,
     periodeBulan: periode.bulan,
@@ -80,7 +91,7 @@ export async function kirimRekapUnitAction(
   };
   const pegawaiUnit = { pegawai: pegawaiIkut };
 
-  const [totalPegawai, jumlahKalkulasi, jumlahTanpaPredikat, barisLama] = await Promise.all([
+  const [totalPegawai, jumlahTukin, jumlahTanpaPredikat, barisKirim, barisUangMakan] = await Promise.all([
     prisma.pegawai.count({ where: pegawaiIkut }),
     prisma.tukinCalculation.count({ where: { ...periodeAktif, ...pegawaiUnit } }),
     // Kalkulasi yang predikat kinerjanya sudah TIDAK ADA lagi.
@@ -100,12 +111,35 @@ export async function kirimRekapUnitAction(
         },
       },
     }),
-    prisma.pengirimanUnit.findUnique({
-      where: { satuanKerja_periodeBulan_periodeTahun: kunciPeriode },
-    }),
+    prisma.pengirimanUnit.findMany({ where: kunciPeriode }),
+    // Uang makan beserta waktu rekap presensinya - untuk cacah & deteksi
+    // basi komponen UANG_MAKAN (lihat jumlahBasi di bawah).
+    komponen === "UANG_MAKAN"
+      ? prisma.uangMakan.findMany({
+          where: { ...periodeAktif, ...pegawaiUnit },
+          select: {
+            calculatedAt: true,
+            pegawai: {
+              select: { rekapPresensi: { where: periodeAktif, select: { diunggahPada: true } } },
+            },
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
+  const barisLama = barisKomponen(barisKirim, komponen);
   const status = statusUnit(barisLama);
+  // Cacah & basi PER KOMPONEN. Tukin: basi = predikat kinerjanya hilang.
+  // Uang Makan: basi = presensi ditarik/diunggah ulang SESUDAH dihitung -
+  // dulu terlindung tidak langsung lewat Tukin (semua dihitung ulang
+  // bersama), sekarang dikirim sendiri jadi perlu pengecekannya sendiri.
+  const jumlahKalkulasi = komponen === "TUKIN" ? jumlahTukin : barisUangMakan.length;
+  const jumlahBasi =
+    komponen === "TUKIN"
+      ? jumlahTanpaPredikat
+      : barisUangMakan.filter((u) =>
+          u.pegawai.rekapPresensi.some((rk) => rk.diunggahPada > u.calculatedAt)
+        ).length;
   // Centang "sudah saya periksa" per TABEL, dibaca dari database - bukan dari
   // form. Yang dikirim browser bisa dikarang; yang menahan pengiriman harus
   // keadaan yang benar-benar tersimpan.
@@ -135,13 +169,17 @@ export async function kirimRekapUnitAction(
     {
       totalPegawai,
       jumlahKalkulasi,
-      jumlahBasi: jumlahTanpaPredikat,
+      jumlahBasi,
+      komponen,
       tabelDiverifikasi: verifikasi.map((v) => v.jenisTabel as JenisTabelKalkulasi),
       // Sumber yang SAMA dengan halaman Kalkulasi Unit (sptjmUnit.ts).
       // SPTJM Lembur hanya wajib bila nominal lembur sudah berlaku.
       sptjm: {
         dokumen: pilihDokumenTerbaru(dokumenTte),
+        // Hanya SPTJM milik komponen ini yang ditagih, dan hanya pengembalian
+        // komponen ini yang membuatnya basi.
         dikembalikanPada: barisLama?.dikembalikanPada ?? null,
+        komponen,
         lemburWajib: TAMPILKAN_NOMINAL_LEMBUR,
         dihitungTerakhir: {
           SPTJM_TUKIN: maxTukin?._max?.calculatedAt ?? null,
@@ -162,18 +200,19 @@ export async function kirimRekapUnitAction(
   // melainkan kenyataan bahwa tanpa itu server menolak - dan bahwa siapa yang
   // menyatakan ikut tercatat di AuditTrail di bawah.
   if (String(formData.get("pernyataan") ?? "") !== "ya") {
-    return { error: "Centang dulu pernyataan bahwa rekap unit ini sudah diperiksa." };
+    return { error: `Centang dulu pernyataan bahwa rekap ${labelKomponen} unit ini sudah diperiksa.` };
   }
 
   const catatan = String(formData.get("catatan") ?? "").trim();
 
   // upsert, bukan create: unit yang kirimannya pernah DIKEMBALIKAN sudah
   // punya baris, dan kiriman ulangnya harus menempati baris yang sama -
-  // @@unique([satuanKerja, periodeBulan, periodeTahun]) menjamin itu.
+  // @@unique([satuanKerja, periodeBulan, periodeTahun, komponen]) menjamin itu.
   await prisma.pengirimanUnit.upsert({
-    where: { satuanKerja_periodeBulan_periodeTahun: kunciPeriode },
+    where: { kunciKomponen: { ...kunciPeriode, komponen } },
     create: {
       ...kunciPeriode,
+      komponen,
       status: "TERKIRIM",
       jumlahPegawai: totalPegawai,
       jumlahKalkulasi,
@@ -204,6 +243,7 @@ export async function kirimRekapUnitAction(
       aktor: user.nip,
       satuanKerja,
       dataSesudah: {
+        komponen,
         status: "TERKIRIM",
         jumlahPegawai: totalPegawai,
         jumlahKalkulasi,
@@ -211,7 +251,7 @@ export async function kirimRekapUnitAction(
         // Bunyi pernyataan yang disetujui ikut disimpan, bukan cuma "true".
         // Kalau redaksinya berubah suatu saat, baris audit lama tetap
         // menunjukkan apa yang SEBENARNYA disetujui waktu itu.
-        pernyataan: `Menyatakan data ${jumlahKalkulasi} pegawai telah diperiksa dengan benar dan memahami bahwa periode yang dikirim akan terkunci otomatis serta hanya dapat dibuka kembali melalui pengembalian oleh PPABP.`,
+        pernyataan: `Menyatakan data ${labelKomponen} ${jumlahKalkulasi} pegawai telah diperiksa dengan benar dan memahami bahwa periode yang dikirim akan terkunci otomatis serta hanya dapat dibuka kembali melalui pengembalian oleh PPABP.`,
       },
     },
   });
@@ -220,7 +260,7 @@ export async function kirimRekapUnitAction(
   revalidatePath("/kasubag/kalkulasi");
   revalidatePath("/ppabp/adk");
   return {
-    success: `Rekap ${periode.bulan}/${periode.tahun} terkirim ke PPABP dan sekarang terkunci. Kalau ada yang perlu diperbaiki, minta PPABP mengembalikannya.`,
+    success: `Rekap ${labelKomponen} ${periode.bulan}/${periode.tahun} terkirim ke PPABP dan sekarang terkunci. Kalau ada yang perlu diperbaiki, minta PPABP mengembalikannya.`,
   };
 }
 
@@ -240,6 +280,10 @@ export async function kembalikanRekapUnitAction(
   if (!canKembalikanRekapUnit(user, satuanKerja)) {
     return { error: "Hanya PPABP yang bisa mengembalikan rekap ke unit." };
   }
+
+  const komponen = String(formData.get("komponen") ?? "");
+  if (!adalahKomponenKirim(komponen)) return { error: "Komponen rekap tidak dikenali." };
+  const labelKomponen = LABEL_KOMPONEN_KIRIM[komponen];
 
   // ALASAN WAJIB, DAN TIDAK BOLEH SEKADAR "salah".
   //
@@ -262,11 +306,11 @@ export async function kembalikanRekapUnitAction(
   };
 
   const baris = await prisma.pengirimanUnit.findUnique({
-    where: { satuanKerja_periodeBulan_periodeTahun: kunciPeriode },
+    where: { kunciKomponen: { ...kunciPeriode, komponen } },
   });
-  if (!baris) return { error: "Unit ini belum mengirim rekap untuk periode tersebut." };
+  if (!baris) return { error: `Unit ini belum mengirim rekap ${labelKomponen} untuk periode tersebut.` };
   if (baris.status !== "TERKIRIM") {
-    return { error: "Rekap ini sudah dalam keadaan dikembalikan." };
+    return { error: `Rekap ${labelKomponen} ini sudah dalam keadaan dikembalikan.` };
   }
 
   // CENTANG VERIFIKASI TABEL IKUT DIHAPUS, dan ini bukan kerapian - ini inti
@@ -284,7 +328,7 @@ export async function kembalikanRekapUnitAction(
   const dikembalikanPada = new Date();
   await prisma.$transaction([
     prisma.pengirimanUnit.update({
-      where: { satuanKerja_periodeBulan_periodeTahun: kunciPeriode },
+      where: { kunciKomponen: { ...kunciPeriode, komponen } },
       data: {
         status: "DIKEMBALIKAN",
         alasanKembali: alasan,
@@ -292,11 +336,13 @@ export async function kembalikanRekapUnitAction(
         dikembalikanPada,
       },
     }),
+    // Hanya centang tabel milik komponen yang dikembalikan.
     prisma.verifikasiTabelUnit.deleteMany({
       where: {
         satuanKerja,
         periodeBulan: periode.bulan,
         periodeTahun: periode.tahun,
+        jenisTabel: { in: [...TABEL_PER_KOMPONEN[komponen]] },
       },
     }),
     prisma.auditTrail.create({
@@ -306,8 +352,9 @@ export async function kembalikanRekapUnitAction(
         aksi: "KEMBALIKAN",
         aktor: user.nip,
         satuanKerja,
-        dataSebelum: { status: "TERKIRIM" },
+        dataSebelum: { komponen, status: "TERKIRIM" },
         dataSesudah: {
+          komponen,
           status: "DIKEMBALIKAN",
           alasanKembali: alasan,
           verifikasiTabelDireset: true,
@@ -319,7 +366,9 @@ export async function kembalikanRekapUnitAction(
   revalidatePath("/kasubag");
   revalidatePath("/kasubag/kalkulasi");
   revalidatePath("/ppabp/adk");
-  return { success: `Rekap ${satuanKerja} periode ${periode.bulan}/${periode.tahun} dikembalikan ke unit.` };
+  return {
+    success: `Rekap ${labelKomponen} ${satuanKerja} periode ${periode.bulan}/${periode.tahun} dikembalikan ke unit.`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -367,11 +416,11 @@ export async function setVerifikasiTabelAction(
   // SUDAH TERKIRIM = TERKUNCI, verifikasinya ikut beku. Mencabut centang atas
   // periode yang sudah dikirim tidak menarik kembali kirimannya - yang terjadi
   // cuma catatan pemeriksaan jadi bertentangan dengan apa yang sudah disetor.
-  const baris = await prisma.pengirimanUnit.findUnique({
-    where: { satuanKerja_periodeBulan_periodeTahun: kunciPeriode },
-    select: { status: true, dikirimPada: true, alasanKembali: true },
+  const barisKirim = await prisma.pengirimanUnit.findMany({
+    where: kunciPeriode,
+    select: { komponen: true, status: true, dikirimPada: true, alasanKembali: true },
   });
-  if (statusUnit(baris).terkunci) {
+  if (statusUnit(barisKomponen(barisKirim, KOMPONEN_TABEL[jenisTabel])).terkunci) {
     return { error: "Periode ini sudah dikirim dan terkunci - centang pemeriksaan tidak bisa diubah lagi." };
   }
 

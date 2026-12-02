@@ -25,6 +25,7 @@ function render(o: Partial<SpklHarianUnitProps> = {}) {
   return renderToStaticMarkup(
     <SpklHarianUnit
       basePath="/kasubag/spkl"
+      judul="SPKL Harian"
       satuanKerja="Biro Uji Coba"
       labelPeriode="Desember 2026"
       daftar={daftar}
@@ -80,7 +81,16 @@ describe("SpklHarianUnit", () => {
   it("kartu Jumlah Pegawai memakai pegawai unik, bukan jumlah orang-hari", () => {
     // Orang-hari pada fixture = 4; unik dikirim pemanggil = 2.
     const html = render({ jumlahPegawaiUnik: 2 });
-    expect(html).toMatch(/Jumlah Pegawai<\/span><p[^>]*>2<\/p>/);
+    expect(html).toMatch(/Jumlah Pegawai<\/dt><dd[^>]*>2<\/dd>/);
+  });
+
+  it("kartu kepala memuat judul dan satker; lampiran terpilih menandai barisnya", () => {
+    const html = render({ judul: "Monitoring Lembur" });
+    expect(html).toContain("Monitoring Lembur");
+    expect(html).toContain("Biro Uji Coba");
+    expect(html).not.toContain('aria-current="true"');
+    const terpilih = render({ tanggalDipilih: "2026-12-10" });
+    expect(terpilih.match(/aria-current="true"/g)).toHaveLength(1);
   });
 
   it("lampiran di layar tanpa kolom Jam dan tanpa nama pemberi perintah", () => {

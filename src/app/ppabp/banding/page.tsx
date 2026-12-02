@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount } from "../../../auth/getSessionAccount";
@@ -51,11 +52,7 @@ export default async function TembusanBandingPpabpPage({
     return <AksesDitolak pesan="Peran kamu tidak berwenang melihat tembusan banding." />;
   }
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)

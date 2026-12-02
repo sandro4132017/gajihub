@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../lib/prisma";
@@ -135,7 +136,7 @@ export default async function PredikatKinerjaPage({
   // baris satuan kerja + periode itu. Kalau angka tersaring yang dipakai,
   // tombolnya bisa menulis "hapus 1 predikat" padahal 47 yang terhapus.
   const [satuanKerjaRows, jumlahBaris, sebaran, barisList, jumlahSeUnitPeriode] = await Promise.all([
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
+    daftarSatuanKerja(),
     prisma.predikatKinerja.count({ where }),
     prisma.predikatKinerja.groupBy({ by: ["predikat"], where, _count: { _all: true } }),
     prisma.predikatKinerja.findMany({

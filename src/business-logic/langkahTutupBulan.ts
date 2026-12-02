@@ -189,9 +189,20 @@ export function daftarLangkahTutupBulan(k: KeadaanDaftarLangkah): LangkahPeriode
   // Uang makan TIDAK menahan selesai: baris yang tidak terbit itu keadaan
   // data (paling sering golongan yang tidak dikenali), bukan bahan yang bisa
   // dilengkapi dari sini. Sebabnya tidak dipastikan - "periksa", bukan vonis.
-  if (k.jumlahUangMakan < k.jumlahTukin) {
+  //
+  // Uang makan dihitung TERPISAH dari Tukin dan tidak menunggu predikat
+  // (keputusan user 2026-12-01), jadi patokannya jumlah pegawai, bukan
+  // jumlah baris Tukin.
+  if (k.jumlahUangMakan > 0 && k.jumlahUangMakan < k.totalPegawai) {
     catatanHitung.push(
-      `${AWALAN_CATATAN_UANG_MAKAN} ${k.jumlahUangMakan}/${k.jumlahTukin} belum terhitung - periksa golongan`
+      `${AWALAN_CATATAN_UANG_MAKAN} ${k.jumlahUangMakan}/${k.totalPegawai} belum terhitung - periksa golongan`
+    );
+  } else if (k.jumlahUangMakan === 0 && k.jumlahPresensi >= k.totalPegawai && k.totalPegawai > 0) {
+    catatanHitung.push(`${AWALAN_CATATAN_UANG_MAKAN} belum dihitung - tekan Hitung Uang Makan & Lembur`);
+  }
+  if (k.jumlahPredikat < k.totalPegawai && k.jumlahPresensi >= k.totalPegawai) {
+    catatanHitung.push(
+      `Tukin ${k.totalPegawai - k.jumlahPredikat} pegawai menunggu predikat kinerja - uang makan & lembur sudah bisa dihitung`
     );
   }
   // Tanpa tabel wajib, langkah ini menghitung SPTJM yang sah.
@@ -228,13 +239,13 @@ export function daftarLangkahTutupBulan(k: KeadaanDaftarLangkah): LangkahPeriode
   const selesaiHitung = k.jumlahTukin >= total && k.jumlahBasi === 0;
   const selesaiPeriksa = wajib > 0 ? belumDiperiksa === 0 : tte ? tte.lengkap : false;
 
-  // Alasan terkunci langkah HITUNG: sama dengan aturan di kepala file.
+  // Alasan terkunci langkah HITUNG: hanya PRESENSI yang menahan, karena
+  // semua komponen membutuhkannya. Predikat kinerja cuma menahan Tukin, dan
+  // itu dicatat sebagai catatan, bukan kunci - uang makan & lembur tidak
+  // boleh menunggu predikat (keputusan user 2026-12-01).
   let alasanHitung: string | null = null;
-  if (!selesaiPresensi || !selesaiPredikat) {
-    const kurang = [!selesaiPresensi && "presensi", !selesaiPredikat && "predikat kinerja"].filter(
-      Boolean
-    );
-    alasanHitung = `Lengkapi ${kurang.join(" dan ")} dulu - menghitung sebelum bahannya lengkap membuat angka harus dihitung ulang.`;
+  if (!selesaiPresensi) {
+    alasanHitung = "Lengkapi presensi dulu - menghitung sebelum bahannya lengkap membuat angka harus dihitung ulang.";
   }
   const alasanPeriksa = selesaiHitung
     ? null

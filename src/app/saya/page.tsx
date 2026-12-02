@@ -34,7 +34,7 @@ import {
 } from "../../business-logic/ptkp";
 import { TAB_SAYA, resolveTabSaya } from "./tabs";
 import { keteranganFinalitas } from "./statusPembayaran";
-import { statusUnit } from "../../business-logic/pengirimanUnit";
+import { barisWakil, kelompokkanBaris, statusUnit } from "../../business-logic/pengirimanUnit";
 import { kunciPeriode, pilihPeriode, type PeriodeSaya } from "./periodeSaya";
 import { TAMPILKAN_NOMINAL_LEMBUR } from "../../lib/format/tampilUangLembur";
 import { HALAMAN } from "../../components/layout/layoutHalaman";
@@ -245,11 +245,11 @@ export default async function DataSayaPage({
   if (tabAktif === "pendapatan") {
     const baris = await prisma.pengirimanUnit.findMany({
       where: { satuanKerja: pegawai.satuanKerja },
-      select: { periodeBulan: true, periodeTahun: true, status: true, dikirimPada: true, alasanKembali: true },
+      select: { komponen: true, periodeBulan: true, periodeTahun: true, status: true, dikirimPada: true, alasanKembali: true },
     });
-    for (const b of baris) {
-      pengirimanPerPeriode.set(kunciPeriode({ bulan: b.periodeBulan, tahun: b.periodeTahun }), statusUnit(b));
-    }
+    // Per komponen: periode final kalau SEMUA komponen terkirim.
+    const perPeriode = kelompokkanBaris(baris, (b) => kunciPeriode({ bulan: b.periodeBulan, tahun: b.periodeTahun }));
+    for (const [k, daftar] of perPeriode) pengirimanPerPeriode.set(k, statusUnit(barisWakil(daftar)));
   }
   const finalitasPeriode = (r: { periodeBulan: number; periodeTahun: number }) => {
     const k = keteranganFinalitas(

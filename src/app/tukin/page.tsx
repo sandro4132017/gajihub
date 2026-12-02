@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../lib/prisma";
 import { FilterBar } from "../../components/forms/FilterBar";
@@ -72,11 +73,7 @@ export default async function TukinPage({
   // lihat alasannya di dekat `tampilkanRingkasan` di bawah.
   const adalahKasubagUnit = authUser.role === "KASUBAG_TU";
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)
@@ -102,7 +99,11 @@ export default async function TukinPage({
       periodeTahun,
       pegawai: satkerEfektif ? { satuanKerja: satkerEfektif } : undefined,
     },
-    include: { pegawai: true },
+    // Hanya kolom pegawai yang dirender - bukan seluruh baris Pegawai (model
+    // lebar: jabatan, SK, rekening, sidik NIK) untuk ribuan baris.
+    include: {
+      pegawai: { select: { nip: true, nama: true, satuanKerja: true, kelasJabatan: true, golongan: true } },
+    },
     orderBy: [{ periodeTahun: "desc" }, { periodeBulan: "desc" }, { pegawai: { nama: "asc" } }],
   });
 
@@ -116,11 +117,13 @@ export default async function TukinPage({
   // satu unit.
   const pengirimanPeriode = await prisma.pengirimanUnit.findMany({
     where: {
-      OR: kalkulasiList.map((k) => ({
-        satuanKerja: k.pegawai.satuanKerja,
-        periodeBulan: k.periodeBulan,
-        periodeTahun: k.periodeTahun,
-      })),
+      // Kiriman per komponen: halaman ini mengikuti kiriman TUKIN.
+      komponen: "TUKIN",
+      // Semua baris kalkulasi di atas SATU periode, jadi cukup daftar unit
+      // UNIK - dulu satu klausa OR per baris (ribuan, hampir semuanya kembar).
+      periodeBulan,
+      periodeTahun,
+      satuanKerja: { in: [...new Set(kalkulasiList.map((k) => k.pegawai.satuanKerja))] },
     },
     select: {
       satuanKerja: true,

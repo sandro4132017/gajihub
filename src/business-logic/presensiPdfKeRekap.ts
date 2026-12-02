@@ -1236,7 +1236,12 @@ export function rekapDariLaporanPdf(
         // sebelum menit lembur pertama dihitung. Di hari libur tidak ada jam
         // kerja yang harus ditutup - seluruh kehadirannya lembur.
         //
-        // TODO(confirm) - BATASNYA JAM DINDING, BUKAN "7,5 JAM SUDAH TERPENUHI".
+        // BATASNYA JAM DINDING, BUKAN "7,5 JAM SUDAH TERPENUHI" - DIPUTUSKAN
+        // user 2026-11-30: tidak ada syarat menutup jam kerja harian; lembur
+        // dihitung sejak jam harus checkout (yang sudah ikut jam masuk asli,
+        // berbatas 17.00 / Jumat 17.30), dan hanya untuk hari yang punya
+        // perintah lembur (SPKL). Catatan di bawah dipertahankan sebagai
+        // konteks kasus terlambat.
         // Bedanya cuma terasa kalau pegawainya datang terlambat: yang masuk
         // 10:00 lalu lembur sampai 20:00 dapat 3 jam lembur, SAMA PERSIS
         // dengan yang masuk 07:30 dan lembur di rentang yang sama, padahal

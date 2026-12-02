@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import type { Role } from "@prisma/client";
 import { RiAlertLine, RiSearchLine, RiShieldUserLine } from "react-icons/ri";
@@ -50,7 +51,7 @@ export default async function RoleAssignmentPage({
       orderBy: { nama: "asc" },
     }),
     prisma.user.count(),
-    prisma.pegawai.findMany({ distinct: ["satuanKerja"], select: { satuanKerja: true }, orderBy: { satuanKerja: "asc" } }),
+    daftarSatuanKerja(),
   ]);
   const satuanKerjaList = satuanKerjaRows.map((r) => r.satuanKerja);
 

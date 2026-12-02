@@ -64,7 +64,7 @@ export async function dataUangLemburHarian(
   // ./satkerTerkirim.ts. Menggantikan gerbang lama `status: "APPROVED"` per
   // baris, yang sudah tidak berlaku sejak approval berjenjang dihapus
   // (2026-09-02) dan karenanya selalu menghasilkan berkas kosong.
-  const semuaTerkirim = await satkerTerkirim(prisma, bulan, tahun);
+  const semuaTerkirim = await satkerTerkirim(prisma, bulan, tahun, "UANG_MAKAN");
   const satkerBoleh = satuanKerja ? semuaTerkirim.filter((s) => s === satuanKerja) : semuaTerkirim;
   const rows = await prisma.uangLembur.findMany({
     where: whereIkutAdk(bulan, tahun, satkerBoleh, jenis ?? null),

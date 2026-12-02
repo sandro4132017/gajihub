@@ -23,6 +23,7 @@ import { canUploadRekapPresensi, type AuthUser } from "../../../auth/permissions
 import { satkerTerkunciUntukAkun } from "../../dashboardScope";
 import { tarikPresensiPeriode } from "../../../adapters/EpresensiAdapter";
 import { simpanHasilPresensiMassal } from "../../../jobs/simpanRekapPresensi";
+import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "../../../lib/kunciKirimDb";
 import { muatKendalaPeriode, muatKoreksiPeriode } from "../../../lib/kendalaPresensi";
 import { muatPerintahLemburPeriode } from "../../../lib/lembur/muatPerintahLembur";
 import { muatHariLiburPeriode } from "../../../lib/hariLibur";
@@ -120,11 +121,20 @@ export async function tarikPresensiEpresensiAction(
       hasil: (typeof tarikan.pegawai)[number]["hasil"];
     }[] = [];
 
+    // Unit yang rekapnya (komponen mana pun) sudah dikirim ke PPABP TIDAK
+    // ditimpa presensinya - presensi membentuk Tukin dan uang makan, dan
+    // menimpanya membuat angka terkirim basi tanpa jalan perbaikan.
+    const terkunci = await satkerPeriodeTerkunci(prisma, [{ bulan, tahun }], "APA_PUN");
+
     let kejadianDikecualikan = 0;
     for (const p of tarikan.pegawai) {
       const pegawai = peta.get(p.nip);
       if (!pegawai) {
         catat("NIP belum ada di data Pegawai Gajihub");
+        continue;
+      }
+      if (terkunci.has(kunciSatkerPeriode(pegawai.satuanKerja, bulan, tahun))) {
+        catat("rekap unit periode ini sudah dikirim ke PPABP (terkunci) - minta PPABP mengembalikannya dulu");
         continue;
       }
       if (!canUploadRekapPresensi(authUser, pegawai.satuanKerja)) {

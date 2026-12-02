@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../lib/prisma";
 import { canViewDashboardUnit, canExportRekapUnit } from "../../auth/permissions";
@@ -5,6 +6,9 @@ import { AksesDitolak } from "../../components/feedback/AksesDitolak";
 import { FilterBar } from "../../components/forms/FilterBar";
 import { resolveSatuanKerjaListUntukFilter, satkerTerkunciUntukAkun } from "../dashboardScope";
 import {
+  barisKomponen,
+  barisWakil,
+  kelompokkanBaris,
   riwayatPengirimanPeriode,
   statusUnit,
   type JenisTabelKalkulasi,
@@ -68,11 +72,13 @@ export default async function KasubagDashboardPage({
   }
   const { authUser, satkerEfektif, nama: namaSesi } = akses;
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  // Daftar unit & daftar periode unit ini saling lepas - diambil BERSAMAAN.
+  // Hasil periode untuk unit yang tidak berwenang dibuang begitu saja oleh
+  // gerbang canViewDashboardUnit di bawah; tidak ada yang dirender darinya.
+  const [satuanKerjaRows, periodePresensiUnit] = await Promise.all([
+    daftarSatuanKerja(),
+    satkerEfektif ? periodePunyaRekapPresensi(satkerEfektif) : Promise.resolve([]),
+  ]);
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)
@@ -108,7 +114,6 @@ export default async function KasubagDashboardPage({
   //
   // Periode bawaan melewati bulan berjalan (datanya belum final) dan menjaga
   // `?bulan=abc` - lihat resolvePeriode().
-  const periodePresensiUnit = await periodePunyaRekapPresensi(satkerEfektif);
   const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
     bulan,
     tahun,
@@ -171,11 +176,9 @@ export default async function KasubagDashboardPage({
       where: { satuanKerja: satkerEfektif, ...periodeAktif },
       select: { jenisTabel: true },
     }),
-    prisma.pengirimanUnit.findUnique({
-      where: {
-        satuanKerja_periodeBulan_periodeTahun: { satuanKerja: satkerEfektif, ...periodeAktif },
-      },
-      select: { status: true, dikirimPada: true, alasanKembali: true, dikembalikanPada: true },
+    prisma.pengirimanUnit.findMany({
+      where: { satuanKerja: satkerEfektif, ...periodeAktif },
+      select: { komponen: true, status: true, dikirimPada: true, alasanKembali: true, dikembalikanPada: true },
     }),
     // Cuma lima baris teratas buat daftar "Status Approval". Nilai total
     // periode diambil dari deret tren di bawah, bukan dijumlahkan dari sini.
@@ -232,6 +235,7 @@ export default async function KasubagDashboardPage({
     prisma.pengirimanUnit.findMany({
       where: { satuanKerja: satkerEfektif },
       select: {
+        komponen: true,
         periodeBulan: true,
         periodeTahun: true,
         status: true,
@@ -255,7 +259,9 @@ export default async function KasubagDashboardPage({
     }),
   ]);
 
-  const status = statusUnit(barisKirim);
+  // Kiriman per komponen (keputusan user 2026-12-01): keadaan gabungan untuk
+  // stepper & riwayat - "terkirim" baru kalau SEMUA komponen terkirim.
+  const status = statusUnit(barisWakil(barisKirim));
 
 
   const petaKalkulasi = new Map(
@@ -268,10 +274,12 @@ export default async function KasubagDashboardPage({
       jumlahKalkulasi: petaKalkulasi.get(`${p.bulan}|${p.tahun}`) ?? 0,
     })),
     new Map(
-      pengirimanUnitIni.map((p) => [
-        `${p.periodeBulan}|${p.periodeTahun}`,
-        { ...p, dikirimOleh: p.dikirimOleh?.nama ?? null },
-      ])
+      [...kelompokkanBaris(pengirimanUnitIni, (p) => `${p.periodeBulan}|${p.periodeTahun}`)].flatMap(
+        ([k, daftar]) => {
+          const w = barisWakil(daftar);
+          return w ? [[k, { ...w, dikirimOleh: w.dikirimOleh?.nama ?? null }] as const] : [];
+        }
+      )
     )
   );
 
@@ -320,7 +328,11 @@ export default async function KasubagDashboardPage({
     tabelDiverifikasi: verifikasiTabel.map((v) => v.jenisTabel as JenisTabelKalkulasi),
     sptjm: {
       dokumen: pilihDokumenTerbaru(dokumenTte),
-      dikembalikanPada: barisKirim?.dikembalikanPada ?? null,
+      dikembalikanPada: barisWakil(barisKirim)?.dikembalikanPada ?? null,
+      dikembalikanPadaPerKomponen: {
+        TUKIN: barisKomponen(barisKirim, "TUKIN")?.dikembalikanPada ?? null,
+        UANG_MAKAN: barisKomponen(barisKirim, "UANG_MAKAN")?.dikembalikanPada ?? null,
+      },
       lemburWajib: TAMPILKAN_NOMINAL_LEMBUR,
       dihitungTerakhir: {
         SPTJM_TUKIN: waktuTerakhir(pegawaiRows.map((p) => p.tukinCalc[0]?.calculatedAt)),
@@ -445,7 +457,7 @@ export default async function KasubagDashboardPage({
             ================================================================== */}
         <div
           className="gj-masuk flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
-          style={{ animationDelay: "70ms" }}
+          style={{ animationDelay: "calc(70ms * var(--tempo))" }}
         >
           <FilterBar
             ringkas
@@ -478,7 +490,7 @@ export default async function KasubagDashboardPage({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div
             className="gj-masuk flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 shadow-xs lg:col-span-4"
-            style={{ animationDelay: "225ms" }}
+            style={{ animationDelay: "calc(225ms * var(--tempo))" }}
           >
             <div className="flex items-center justify-between">
               {/* "Belanja" diganti "Nilai Kalkulasi" karena angkanya berasal
@@ -567,7 +579,7 @@ export default async function KasubagDashboardPage({
 
           <div
             className="gj-masuk flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 shadow-xs lg:col-span-8"
-            style={{ animationDelay: "250ms" }}
+            style={{ animationDelay: "calc(250ms * var(--tempo))" }}
           >
             <div className="flex items-center justify-between pb-3 border-b border-line-2">
               <div>
@@ -619,7 +631,7 @@ export default async function KasubagDashboardPage({
                               // Berurutan kiri ke kanan; mulai sesudah panelnya
                               // sendiri selesai masuk, supaya tidak terbaca
                               // sebagai dua gerakan bertabrakan.
-                              animationDelay: `${660 + i * 45}ms`,
+                              animationDelay: `calc(${660 + i * 45}ms * var(--tempo))`,
                             } as React.CSSProperties
                           }
                           // min-h-[4px] menjaga batang yang sungguhan kecil
@@ -676,7 +688,7 @@ export default async function KasubagDashboardPage({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div
             className="gj-masuk rounded-2xl border border-line bg-surface p-5 shadow-xs lg:col-span-7"
-            style={{ animationDelay: "420ms" }}
+            style={{ animationDelay: "calc(420ms * var(--tempo))" }}
           >
             <div className="flex items-center justify-between pb-3 border-b border-line-2">
               <div>
@@ -745,7 +757,7 @@ export default async function KasubagDashboardPage({
 
           <div
             className="gj-masuk rounded-2xl border border-line bg-surface p-5 shadow-xs lg:col-span-5"
-            style={{ animationDelay: "480ms" }}
+            style={{ animationDelay: "calc(480ms * var(--tempo))" }}
           >
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-line-2">
               <div>

@@ -1,3 +1,4 @@
+import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import { prisma } from "../../lib/prisma";
 import { FilterBar } from "../../components/forms/FilterBar";
 import { BadgeStatusKirim, keadaanKirimBaris } from "../../components/feedback/StatusKirimBaris";
@@ -44,11 +45,7 @@ export default async function UangMakanPage({
   const satkerWajib = authUser.role === "KASUBAG_TU" ? authUser.satuanKerja : null;
   const satkerEfektif = resolveSatkerEfektif(authUser, satker);
 
-  const satuanKerjaRows = await prisma.pegawai.findMany({
-    distinct: ["satuanKerja"],
-    select: { satuanKerja: true },
-    orderBy: { satuanKerja: "asc" },
-  });
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(
     authUser,
     satuanKerjaRows.map((r) => r.satuanKerja)
@@ -61,71 +58,86 @@ export default async function UangMakanPage({
     await periodePunyaUangMakan()
   );
 
-  const kalkulasiList = await prisma.uangMakan.findMany({
-    where: {
-      periodeBulan,
-      periodeTahun,
-      pegawai: satkerEfektif ? { satuanKerja: satkerEfektif } : undefined,
-    },
-    include: { pegawai: true },
-    orderBy: { pegawai: { nama: "asc" } },
+  const whereKalkulasi = {
+    periodeBulan,
+    periodeTahun,
+    pegawai: satkerEfektif ? { satuanKerja: satkerEfektif } : undefined,
+  };
+  // Paginasi DI DATABASE: hitung dulu, lalu tarik HANYA satu halaman - dulu
+  // seluruh baris periode (sampai ~5.000, lengkap dengan semua kolom pegawai)
+  // ditarik lalu dipotong di memori. Pratinjau ADK ikut diambil bersamaan.
+  const [jumlahKalkulasi, pratinjauAdk] = await Promise.all([
+    prisma.uangMakan.count({ where: whereKalkulasi }),
+    // Pratinjau ADK harian HANYA untuk satu unit: tanpa filter, isinya
+    // presensi harian seluruh unit terkirim (~22 baris x ribuan pegawai) -
+    // terlalu berat untuk halaman yang dibuka rutin, dan grid sebesar itu
+    // tidak terbaca juga. Keputusan user 2026-12-02.
+    satkerEfektif ? dataUangMakanHarian(periodeBulan, periodeTahun, satkerEfektif) : Promise.resolve(null),
+  ]);
+  const paginasi = hitungPaginasi(jumlahKalkulasi, hal, per);
+  const halamanIni = await prisma.uangMakan.findMany({
+    where: whereKalkulasi,
+    include: { pegawai: { select: { nip: true, nama: true, satuanKerja: true, golongan: true } } },
+    // id sebagai pemecah seri: nama kembar tanpa urutan tetap bisa muncul
+    // dua kali / hilang antar halaman saat dipotong di database.
+    orderBy: [{ pegawai: { nama: "asc" } }, { id: "asc" }],
+    skip: paginasi.mulai,
+    take: paginasi.perHalaman,
   });
-
-  // Paginasi URL
-  const paginasi = hitungPaginasi(kalkulasiList.length, hal, per);
-  const halamanIni = kalkulasiList.slice(paginasi.mulai, paginasi.selesai);
   const paramPaginasi = new URLSearchParams();
   paramPaginasi.set("bulan", String(periodeBulan));
   paramPaginasi.set("tahun", String(periodeTahun));
   if (satkerEfektif) paramPaginasi.set("satker", satkerEfektif);
 
-  const pengirimanPeriode = await prisma.pengirimanUnit.findMany({
-    where: {
-      OR:
-        halamanIni.length > 0
-          ? halamanIni.map((k) => ({
-              satuanKerja: k.pegawai.satuanKerja,
-              periodeBulan: k.periodeBulan,
-              periodeTahun: k.periodeTahun,
-            }))
-          : [{ satuanKerja: "__none__", periodeBulan, periodeTahun }],
-    },
-    select: { satuanKerja: true, periodeBulan: true, periodeTahun: true, status: true },
-  });
+  // Status kirim & rekap presensi halaman ini saling lepas - diambil bersamaan.
+  const [pengirimanPeriode, rekapSemua] = await Promise.all([
+    prisma.pengirimanUnit.findMany({
+      where: {
+        // Kiriman per komponen: halaman ini mengikuti kiriman UANG_MAKAN.
+        komponen: "UANG_MAKAN",
+        OR:
+          halamanIni.length > 0
+            ? halamanIni.map((k) => ({
+                satuanKerja: k.pegawai.satuanKerja,
+                periodeBulan: k.periodeBulan,
+                periodeTahun: k.periodeTahun,
+              }))
+            : [{ satuanKerja: "__none__", periodeBulan, periodeTahun }],
+      },
+      select: { satuanKerja: true, periodeBulan: true, periodeTahun: true, status: true },
+    }),
+    prisma.rekapPresensiPeriode.findMany({
+      where: {
+        OR:
+          halamanIni.length > 0
+            ? halamanIni.map((k) => ({
+                pegawaiId: k.pegawaiId,
+                periodeBulan: k.periodeBulan,
+                periodeTahun: k.periodeTahun,
+              }))
+            : [{ pegawaiId: "__none__", periodeBulan, periodeTahun }],
+      },
+      select: {
+        pegawaiId: true,
+        periodeBulan: true,
+        periodeTahun: true,
+        jumlahHariWfo: true,
+        jumlahHariWfhWfa: true,
+        jumlahHariDiklat: true,
+        jumlahHariDinasLuar: true,
+        jumlahHariCuti: true,
+        jumlahHariAlpha: true,
+        jumlahHariKerja: true,
+      },
+    }),
+  ]);
   const petaKirim = new Map(
     pengirimanPeriode.map((p) => [`${p.satuanKerja}|${p.periodeBulan}|${p.periodeTahun}`, p.status])
   );
-
-  const rekapSemua = await prisma.rekapPresensiPeriode.findMany({
-    where: {
-      OR:
-        halamanIni.length > 0
-          ? halamanIni.map((k) => ({
-              pegawaiId: k.pegawaiId,
-              periodeBulan: k.periodeBulan,
-              periodeTahun: k.periodeTahun,
-            }))
-          : [{ pegawaiId: "__none__", periodeBulan, periodeTahun }],
-    },
-    select: {
-      pegawaiId: true,
-      periodeBulan: true,
-      periodeTahun: true,
-      jumlahHariWfo: true,
-      jumlahHariWfhWfa: true,
-      jumlahHariDiklat: true,
-      jumlahHariDinasLuar: true,
-      jumlahHariCuti: true,
-      jumlahHariAlpha: true,
-      jumlahHariKerja: true,
-    },
-  });
   const kunciRekap = (pegawaiId: string, b: number, t: number) => `${pegawaiId}|${b}|${t}`;
   const petaRekap = new Map(
     rekapSemua.map((r) => [kunciRekap(r.pegawaiId, r.periodeBulan, r.periodeTahun), r])
   );
-
-  const pratinjauAdk = await dataUangMakanHarian(periodeBulan, periodeTahun, satkerEfektif);
 
   return (
     <main className={HALAMAN}>
@@ -167,12 +179,18 @@ export default async function UangMakanPage({
         satker={satkerEfektif}
       />
 
-      <PratinjauAdkUangMakan
-        data={pratinjauAdk}
-        periodeBulan={periodeBulan}
-        periodeTahun={periodeTahun}
-        satuanKerja={satkerEfektif}
-      />
+      {pratinjauAdk ? (
+        <PratinjauAdkUangMakan
+          data={pratinjauAdk}
+          periodeBulan={periodeBulan}
+          periodeTahun={periodeTahun}
+          satuanKerja={satkerEfektif}
+        />
+      ) : (
+        <p className="card mt-4 p-4 text-sm text-muted">
+          Pilih satuan kerja untuk melihat pratinjau ADK harian.
+        </p>
+      )}
 
       <div className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -180,7 +198,7 @@ export default async function UangMakanPage({
             Uang Makan {satkerEfektif ?? "Seluruh Satuan Kerja"}{" "}
             {NAMA_BULAN[periodeBulan - 1] ?? periodeBulan} {periodeTahun}
           </h2>
-          <span className="text-xs text-muted">{kalkulasiList.length} pegawai</span>
+          <span className="text-xs text-muted">{jumlahKalkulasi} pegawai</span>
         </div>
 
         <div className="card mt-3 overflow-hidden">
@@ -289,7 +307,7 @@ export default async function UangMakanPage({
               basePath="/uang-makan"
               params={paramPaginasi}
               info={paginasi}
-              totalBaris={kalkulasiList.length}
+              totalBaris={jumlahKalkulasi}
               labelBaris="pegawai"
             />
           </div>

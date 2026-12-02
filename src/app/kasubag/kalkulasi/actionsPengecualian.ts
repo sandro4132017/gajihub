@@ -10,7 +10,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "../../../lib/prisma";
 import { ambilUserSesi } from "../../../auth/getSessionAccount";
 import { canAjukanKalkulasiTukinMassalUnit } from "../../../auth/permissions";
-import { statusUnit } from "../../../business-logic/pengirimanUnit";
+import { terkunciApaPun } from "../../../business-logic/pengirimanUnit";
 import { alasanDariKode, validasiPengecualian } from "../../../business-logic/pengecualianPegawai";
 
 export interface PengecualianFormState {
@@ -54,19 +54,15 @@ async function siapkan(formData: FormData) {
     return { error: `${pegawai.nama} ada di ${pegawai.satuanKerja} - di luar kewenangan kamu.` as const };
   }
 
-  const kiriman = await prisma.pengirimanUnit.findUnique({
-    where: {
-      satuanKerja_periodeBulan_periodeTahun: {
-        satuanKerja: pegawai.satuanKerja,
-        periodeBulan: periode.bulan,
-        periodeTahun: periode.tahun,
-      },
-    },
+  // Pengecualian mengubah daftar pegawai SEMUA komponen, jadi terkunci kalau
+  // komponen mana pun sudah terkirim (keputusan user 2026-12-01).
+  const kiriman = await prisma.pengirimanUnit.findMany({
+    where: { satuanKerja: pegawai.satuanKerja, periodeBulan: periode.bulan, periodeTahun: periode.tahun },
   });
-  if (statusUnit(kiriman).terkunci) {
+  if (terkunciApaPun(kiriman)) {
     return {
       error:
-        "Rekap periode ini sudah dikirim dan terkunci - daftar pegawainya tidak bisa diubah. Minta PPABP mengembalikannya dulu." as const,
+        "Rekap periode ini (Tukin atau Uang Makan & Lembur) sudah dikirim dan terkunci - daftar pegawainya tidak bisa diubah. Minta PPABP mengembalikannya dulu." as const,
     };
   }
 

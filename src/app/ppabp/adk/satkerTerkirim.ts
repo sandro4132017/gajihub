@@ -20,6 +20,7 @@
 // ketiganya diunggah ke Web Gaji.
 // ============================================================================
 
+import type { KomponenKirim } from "../../../business-logic/pengirimanUnit";
 import type { PrismaClient } from "@prisma/client";
 import { wherePegawaiJenis, type JenisPegawaiAdk } from "./jenisPegawaiAdk";
 import { SUMBER_DUMMY } from "../../../lib/dataUji";
@@ -41,10 +42,16 @@ import { SUMBER_DUMMY } from "../../../lib/dataUji";
 export async function satkerTerkirim(
   prisma: PrismaClient,
   periodeBulan: number,
-  periodeTahun: number
+  periodeTahun: number,
+  /**
+   * WAJIB: kiriman per komponen (keputusan user 2026-12-01). ADK Tukin
+   * menunggu kiriman TUKIN; ADK Uang Makan & Uang Lembur menunggu kiriman
+   * UANG_MAKAN saja - tidak ikut menunggu predikat kinerja.
+   */
+  komponen: KomponenKirim
 ): Promise<string[]> {
   const baris = await prisma.pengirimanUnit.findMany({
-    where: { periodeBulan, periodeTahun, status: "TERKIRIM" },
+    where: { periodeBulan, periodeTahun, komponen, status: "TERKIRIM" },
     select: { satuanKerja: true },
   });
   return baris.map((b) => b.satuanKerja);

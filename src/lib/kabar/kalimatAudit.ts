@@ -69,6 +69,11 @@ const KUNCI_AMAN: readonly string[] = [
   "tahun",
   "keterangan",
   "sumber",
+  // Kiriman per komponen & ubah/batal perintah lembur (2026-12-01). `alasan`
+  // teks bebas - disamarkan seperti alasanKembali.
+  "komponen",
+  "tanggal",
+  "alasan",
 ];
 
 const BATAS_TEKS = 140;
@@ -232,11 +237,17 @@ export function jelaskanAudit(p: {
     case "PengirimanUnit": {
       const periode = periodeDariPipa(entitasId);
       const lp = labelPeriode(periode);
-      if (aksi === "KIRIM") return dasar(dengan("Mengirim rekap", lp, "ke PPABP"), "kirim", periode);
+      // Kiriman per komponen (2026-12-01). Baris audit lama tanpa komponen
+      // = kiriman semua komponen sekaligus.
+      const komp = teksString(d.komponen);
+      const labelKomp = komp === "TUKIN" ? "Tukin" : komp === "UANG_MAKAN" ? "Uang Makan & Lembur" : null;
+      const rekap = labelKomp ? `Mengirim rekap ${labelKomp}` : "Mengirim rekap";
+      const kunciObj = periode ? `${periode.bulan}/${periode.tahun}${komp ? `/${komp}` : ""}` : undefined;
+      if (aksi === "KIRIM") return dasar(dengan(rekap, lp, "ke PPABP"), "kirim", periode, kunciObj);
       if (aksi === "KEMBALIKAN") {
         const alasan = teksString(d.alasanKembali);
-        const kalimat = dengan("Mengembalikan rekap", lp);
-        return dasar(alasan ? `${kalimat} - alasan: ${alasan}` : kalimat, "kembalikan", periode);
+        const kalimat = dengan(labelKomp ? `Mengembalikan rekap ${labelKomp}` : "Mengembalikan rekap", lp);
+        return dasar(alasan ? `${kalimat} - alasan: ${alasan}` : kalimat, "kembalikan", periode, kunciObj);
       }
       break;
     }
@@ -350,9 +361,20 @@ export function jelaskanAudit(p: {
     }
 
     case "perintah_lembur": {
-      // CREATE = perintah terkirim; UPDATE = surat sudah ditandatangani tetapi
-      // perintahnya tidak jadi (kalah balapan / lewat batas waktu).
+      // CREATE = perintah terkirim. UPDATE jenis UBAH / DELETE jenis BATAL =
+      // diubah atau dibatalkan pembuatnya sebelum 15.00 WIB (2026-12-01).
+      // UPDATE tanpa jenis = surat sudah ditandatangani tetapi perintahnya
+      // tidak jadi (kalah balapan / lewat batas waktu, jalur TTE).
       const tgl = labelTanggal(teksString(d.tanggal) ?? "");
+      const jenis = teksString(d.jenis);
+      if (aksi === "UPDATE" && jenis === "UBAH") {
+        return dasar(dengan("Mengubah perintah lembur", tgl ? `untuk ${tgl}` : undefined), "ubah");
+      }
+      if (aksi === "DELETE" && jenis === "BATAL") {
+        const alasan = teksString(d.alasan);
+        const kalimat = dengan("Membatalkan perintah lembur", tgl ? `untuk ${tgl}` : undefined);
+        return dasar(alasan ? `${kalimat} - alasan: ${alasan}` : kalimat, "hapus");
+      }
       if (aksi === "UPDATE") {
         return dasar(dengan("Surat tugas lembur ditandatangani tetapi tidak berlaku", tgl ? `(${tgl})` : undefined), "ubah");
       }

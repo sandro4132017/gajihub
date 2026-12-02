@@ -1,5 +1,6 @@
 "use server";
 
+import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "../../../lib/kunciKirimDb";
 import { pesanGalatUntukLayar } from "@/lib/koneksi/galatSumber";
 import { revalidatePath } from "next/cache";
 import { prisma } from "../../../lib/prisma";
@@ -108,6 +109,19 @@ async function cekKalkulasiBasi(
 // ---------------------------------------------------------------------------
 // TAMBAH
 // ---------------------------------------------------------------------------
+
+/**
+ * Predikat hanya dipakai Tukin, jadi yang mengunci perubahannya adalah kiriman
+ * TUKIN unit itu (keputusan user 2026-12-01). Mengubah/menghapus predikat
+ * setelah Tukin terkirim membuat angka terkirim basi - atau, untuk hapus,
+ * menghapus baris Tukin yang sudah dikirim.
+ */
+async function pesanTukinTerkunci(satuanKerja: string, bulan: number, tahun: number): Promise<string | null> {
+  const terkunci = await satkerPeriodeTerkunci(prisma, [{ bulan, tahun }], "TUKIN");
+  if (!terkunci.has(kunciSatkerPeriode(satuanKerja, bulan, tahun))) return null;
+  return `Rekap Tukin ${satuanKerja} periode ${bulan}/${tahun} sudah dikirim ke PPABP dan terkunci - predikatnya tidak bisa diubah. Minta PPABP mengembalikan rekap Tukin dulu.`;
+}
+
 export async function tambahPredikatAction(
   _state: KelolaPredikatFormState,
   formData: FormData
@@ -135,6 +149,8 @@ export async function tambahPredikatAction(
     if (!canUploadRekapPredikatKinerja(authUser, pegawai.satuanKerja)) {
       return { error: `${pegawai.nama} ada di ${pegawai.satuanKerja} - di luar kewenangan kamu.` };
     }
+    const kunciTambah = await pesanTukinTerkunci(pegawai.satuanKerja, periode.bulan, periode.tahun);
+    if (kunciTambah) return { error: kunciTambah };
 
     const sudahAda = await prisma.predikatKinerja.findUnique({
       where: {
@@ -239,6 +255,9 @@ export async function ubahPredikatAction(
     if (!canUploadRekapPredikatKinerja(authUser, lama.pegawai.satuanKerja)) {
       return { error: `${lama.pegawai.nama} ada di ${lama.pegawai.satuanKerja} - di luar kewenangan kamu.` };
     }
+
+    const kunciUbah = await pesanTukinTerkunci(lama.pegawai.satuanKerja, lama.periodeBulan, lama.periodeTahun);
+    if (kunciUbah) return { error: kunciUbah };
 
     if (lama.predikat === predikat) {
       return { error: "Predikatnya sama dengan yang sekarang - tidak ada yang diubah." };
@@ -355,6 +374,8 @@ export async function hapusPredikatPeriodeAction(
     if (formData.get("konfirmasi") !== "1") {
       return { error: "Centang konfirmasi dulu sebelum menghapus." };
     }
+    const kunciPeriode = await pesanTukinTerkunci(satuanKerja, periodeBulan, periodeTahun);
+    if (kunciPeriode) return { error: kunciPeriode };
 
     const barisList = await prisma.predikatKinerja.findMany({
       where: { periodeBulan, periodeTahun, pegawai: { satuanKerja } },
@@ -469,6 +490,9 @@ export async function hapusPredikatAction(
     if (!canUploadRekapPredikatKinerja(authUser, lama.pegawai.satuanKerja)) {
       return { error: `${lama.pegawai.nama} ada di ${lama.pegawai.satuanKerja} - di luar kewenangan kamu.` };
     }
+
+    const kunciHapus = await pesanTukinTerkunci(lama.pegawai.satuanKerja, lama.periodeBulan, lama.periodeTahun);
+    if (kunciHapus) return { error: kunciHapus };
 
     // Baris dihapus, TAPI jejaknya tetap ada di AuditTrail (dataSebelum berisi
     // nilai lengkap yang dihapus) - jadi penghapusan bisa ditelusuri dan

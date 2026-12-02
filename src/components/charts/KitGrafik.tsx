@@ -63,7 +63,7 @@ export function KartuGrafik({
   return (
     <div
       className={`gj-masuk flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-xs ${kelas}`}
-      style={{ animationDelay: `${tundaMs}ms` }}
+      style={{ animationDelay: `calc(${tundaMs}ms * var(--tempo))` }}
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-2 pb-3">
         <div className="min-w-0">
@@ -156,6 +156,20 @@ export function kelasAngkaTengah(teks: string): string {
   return "text-xs";
 }
 
+/**
+ * Gaya animasi satu irisan donat (.gj-donat): panjang akhir busur + tundaan
+ * sebanding dengan titik mulainya, supaya cincin tergambar searah jarum jam.
+ * Keadaan akhir tetap di atribut strokeDasharray, jadi tanpa animasi
+ * (prefers-reduced-motion) donatnya tetap utuh.
+ */
+export function gayaIrisanDonat(panjang: number, mulai: number): React.CSSProperties {
+  return {
+    "--busur-donat": `${panjang}`,
+    "--keliling-donat": "1",
+    animationDelay: `calc(${300 + Math.round(mulai * 700)}ms * var(--tempo))`,
+  } as React.CSSProperties;
+}
+
 export function Donat({
   potongan,
   total,
@@ -187,7 +201,10 @@ export function Donat({
             pathLength="1"
             strokeDasharray={`${panjang} ${1 - panjang}`}
             strokeDashoffset={-mulai}
-            className={p.kelasGaris}
+            // Irisan tergambar SEARAH JARUM JAM: tundaannya sebanding dengan
+            // titik mulainya (pola yang sama dengan donat PapanProgres).
+            className={`gj-donat ${p.kelasGaris}`}
+            style={gayaIrisanDonat(panjang, mulai)}
             transform="rotate(-90 50 50)"
           >
             <title>{`${p.label}: ${angkaId(p.jumlah)} (${persenTeks(p.jumlah, total)})`}</title>

@@ -157,6 +157,11 @@ berlaku setelah tarik ulang. Keduanya menunggu keputusan user.
   dibayar, sama dengan hari kerja.
 - **Jam mulai lembur = "jam harus pulang"** (sama dengan aturan "tidak ada jeda
   sebelum lembur" di bagian jam pulang wajib di bawah).
+- **TIDAK ADA syarat "tutup dulu jam kerja harian" - keputusan user 2026-11-30.**
+  Masuk 08.30 -> jam harus checkout 17.00 -> lembur 17.00-18.00 = 1 jam, walau
+  jam kerjanya belum genap. Yang membatasi: hanya hari dengan perintah lembur.
+  TODO(confirm) "syarat jam kerja harian" di bawah dianggap TERJAWAB; yang masih
+  terbuka tinggal batas 40 jam/bulan dan pengali 2x hari libur.
 - **Pilot**: semua pegawai Biro Keuangan dan BMN sebagai anggota. Gerbang di
   `src/lib/lembur/gerbangSpkl.ts` (mulai 2026-12-01, `TODO(confirm)`).
 - **Notifikasi**: WA grup dengan pola pengingat absen (`docs/pengingat-absen-bot-whatsapp.md`).
@@ -212,7 +217,7 @@ Sumber: Word "SPKL Lembur September 2026" (halaman 1) dan Excel "SPK LEMBUR BIRO
 KEUANGAN 2026" sheet September (lampiran) milik Biro Keuangan - TIDAK disimpan di
 repo (berisi nama & NIP). Disetujui user setelah melihat contoh ("Sudah sesuai").
 
-- **Halaman 1 kertas LEGAL 612x1008** (`siapkanKertasBerkop({ukuran})`, opt-in;
+- **Halaman 1 DAN lampiran kertas LEGAL 612x1008** (lampiran diseragamkan dari A4 ke Legal, permintaan user 2026-12-01) (`siapkanKertasBerkop({ukuran})`, opt-in;
   SPTJM tetap A4). Helvetica 12 (pengganti Arial), judul & nomor 13 tidak tebal.
   Margin kiri 56.7 / kanan 49.6. Tab dari margin: ":" +66, nomor +76, isi +99.25
   (Pembiayaan & Akun +85). Baris kosong antarbagian 1/2/1/0/3/1/2 seperti docx.

@@ -152,12 +152,15 @@ const PERCOBAAN: ReadonlyArray<readonly [number, number]> = [
 ];
 const Y_NAMA_MINIMAL = 70;
 
-// ---- Tata letak lampiran (A4 portrait, mengikuti xlsx asli) ----
-const LEBAR_A4 = 595.32;
-const TINGGI_A4 = 841.92;
+// ---- Tata letak lampiran (portrait, kertas LEGAL sama dengan halaman 1) ----
+// Dulu A4 mengikuti xlsx asli; diseragamkan ke Legal atas permintaan user
+// 2026-12-01 supaya satu berkas SPKL dicetak di satu jenis kertas. Lebar
+// kolom tabel berupa persen (PERSEN_KOLOM), jadi ikut melebar sendiri.
+const LEBAR_LAMPIRAN = LEBAR_LEGAL;
+const TINGGI_LAMPIRAN = TINGGI_LEGAL;
 const M_LAMPIRAN = 50.4;
 const M_ATAS_LAMPIRAN = 54;
-const LEBAR_TABEL = LEBAR_A4 - 2 * M_LAMPIRAN;
+const LEBAR_TABEL = LEBAR_LAMPIRAN - 2 * M_LAMPIRAN;
 const PERSEN_KOLOM = { no: 0.03, nama: 0.32, gol: 0.05, tanggal: 0.1, keterangan: 0.5 };
 const UKURAN_TABEL = 9;
 const UKURAN_KEPALA_LAMPIRAN = 9.5;
@@ -168,7 +171,7 @@ const TATA_LAMPIRAN: TataLetakBaris = {
   xNo: M_LAMPIRAN + 52,
   xIsi: M_LAMPIRAN + 52,
   xIsiButir: M_LAMPIRAN + 52,
-  kanan: LEBAR_A4 - M_LAMPIRAN,
+  kanan: LEBAR_LAMPIRAN - M_LAMPIRAN,
 };
 
 async function bangun(data: DataSpklHarian, ukuran: number, skalaKosong: number) {
@@ -286,11 +289,11 @@ async function bangun(data: DataSpklHarian, ukuran: number, skalaKosong: number)
     }));
   }
 
-  // ---- Lampiran portrait A4 ----
-  const lampiran = doc.addPage([LEBAR_A4, TINGGI_A4]);
+  // ---- Lampiran portrait (Legal) ----
+  const lampiran = doc.addPage([LEBAR_LAMPIRAN, TINGGI_LAMPIRAN]);
   const ukL = UKURAN_KEPALA_LAMPIRAN;
   const kl: KonteksTulis = { ...k, page: lampiran, ukuran: ukL, jarakBaris: ukL * 1.3 };
-  let yl = TINGGI_A4 - M_ATAS_LAMPIRAN - ukL;
+  let yl = TINGGI_LAMPIRAN - M_ATAS_LAMPIRAN - ukL;
   yl = gambarBaris(
     kl,
     "Lampiran",
@@ -306,7 +309,7 @@ async function bangun(data: DataSpklHarian, ukuran: number, skalaKosong: number)
   yl = gambarBaris(kl, "Nomor", [{ teks: nomorTanpaAwalan }], yl, false, TATA_LAMPIRAN);
   yl = gambarBaris(kl, "Tanggal", [{ teks: tanggalTeks }], yl, false, TATA_LAMPIRAN);
   yl -= 8;
-  tulisTengah(kl, "PEJABAT/PEGAWAI YANG MELAKSANAKAN PERINTAH KERJA LEMBUR", LEBAR_A4 / 2, yl, { tebal: true });
+  tulisTengah(kl, "PEJABAT/PEGAWAI YANG MELAKSANAKAN PERINTAH KERJA LEMBUR", LEBAR_LAMPIRAN / 2, yl, { tebal: true });
   yl -= 12;
 
   const lebar = (p: number) => LEBAR_TABEL * p;
@@ -329,8 +332,8 @@ async function bangun(data: DataSpklHarian, ukuran: number, skalaKosong: number)
     kolom,
     baris: susunBarisLampiranSpklHarian(data.baris, data.tanggalIso),
     ukuran: UKURAN_TABEL,
-    ukuranHalaman: [LEBAR_A4, TINGGI_A4],
-    atasHalamanBaru: TINGGI_A4 - M_ATAS_LAMPIRAN,
+    ukuranHalaman: [LEBAR_LAMPIRAN, TINGGI_LAMPIRAN],
+    atasHalamanBaru: TINGGI_LAMPIRAN - M_ATAS_LAMPIRAN,
     headerTengahVertikal: true,
     pad: 1.5,
     ukuranHeader: 7.5,
@@ -344,12 +347,12 @@ async function bangun(data: DataSpklHarian, ukuran: number, skalaKosong: number)
   let halamanTtd = akhir.halaman;
   let yTtd = akhir.y - 24;
   if (yTtd < 8 * jarakT + 60) {
-    halamanTtd = doc.addPage([LEBAR_A4, TINGGI_A4]);
-    yTtd = TINGGI_A4 - M_ATAS_LAMPIRAN - ukT;
+    halamanTtd = doc.addPage([LEBAR_LAMPIRAN, TINGGI_LAMPIRAN]);
+    yTtd = TINGGI_LAMPIRAN - M_ATAS_LAMPIRAN - ukT;
   }
   const kt: KonteksTulis = { ...kl, page: halamanTtd, ukuran: ukT, jarakBaris: jarakT };
   const jabatanLampiran = data.tanpaTte ? jabatanTtd : (data.penandatangan?.jabatan ?? jabatanTtd);
-  // Jabatan dibungkus selebar kolom KETERANGAN supaya jabatan panjang tidak keluar tepi kanan A4.
+  // Jabatan dibungkus selebar kolom KETERANGAN supaya jabatan panjang tidak keluar tepi kanan kertas.
   const barisJabatan = bungkusTeks(fontRegular, `${jabatanLampiran},`, ukT, LEBAR_TABEL * PERSEN_KOLOM.keterangan);
   barisJabatan.forEach((l, i) => tulisTengah(kt, l, tengahKeterangan, yTtd + (barisJabatan.length - 1 - i) * jarakT));
   tulisTengah(kt, "Setjen Kemnaker", tengahKeterangan, yTtd - jarakT);
