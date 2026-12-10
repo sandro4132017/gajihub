@@ -61,8 +61,11 @@ export function TiraiHalaman() {
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
       const tujuan = new URL(a.href, window.location.href);
       if (tujuan.origin !== window.location.origin) return;
-      // Unduhan (export, berkas) tidak berpindah halaman.
+      // Unduhan (export, berkas, berkas ADK) tidak berpindah halaman - kalau
+      // tirai ditutup di sini, ia menunggu path berubah yang tidak pernah
+      // datang dan layar tertutup sampai batas 8 detik.
       if (/\/(export|berkas|api)(\/|$)/.test(tujuan.pathname)) return;
+      if (/^\/ppabp\/adk\/(tukin|uang-makan|uang-lembur)$/.test(tujuan.pathname)) return;
       // Path sama (hanya query / #jangkar) = filter atau paginasi: tanpa tirai.
       if (tujuan.pathname === window.location.pathname) return;
       mulaiTutup.current = Date.now();

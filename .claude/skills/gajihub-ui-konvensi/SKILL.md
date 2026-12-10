@@ -17,6 +17,16 @@ dalam komponennya, bukan ke tempat pemakaiannya; dan `npm run build` sambil
 
 ### Periode default halaman (`src/app/periodeDefault.ts`)
 
+> **BERLAKU SEKARANG (keputusan user 2026-12-03) - mengalahkan riwayat di bawah:**
+> - Halaman **penggajian** (Kalkulasi Unit, dashboard Kasubag, Tukin, Uang Makan,
+>   Uang Lembur, Export ADK, dashboard lintas unit PPABP/Pimpinan) ->
+>   `resolvePeriodePenggajian` = **bulan sebelumnya** (Desember membuka November).
+> - Halaman **pemantauan harian** (presensi, monitoring & perintah lembur,
+>   kendala, hari libur) -> `resolvePeriode` = **bulan berjalan**.
+> - Bulan selanjutnya tidak pernah jadi bawaan. Pilihan di query string selalu menang.
+> Riwayat: 2026-08-18 periode terbaru yang sudah lewat; 2026-11-25 semua
+> halaman bulan berjalan; 2026-12-03 dipecah seperti di atas.
+
 Halaman berperiode dulu selalu jatuh ke **bulan berjalan** kalau dibuka tanpa
 `?bulan=&tahun=` - dan bulan berjalan hampir selalu bulan yang belum ada
 datanya (rekap presensi ditarik setelah bulannya lewat, predikat kinerja

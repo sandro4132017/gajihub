@@ -77,6 +77,10 @@ export function bacaStatusPapan(nilai: string | undefined): StatusPapan {
  * `bolehKembalikan`: PPABP mendapat kolom alasan + tombol "Kembalikan" pada
  * baris Terkirim; pembaca lain hanya melihat.
  */
+/** Ukuran halaman tabel papan progres - lihat catatan di pemakainya. */
+// Ukuran TETAP 3 tanpa pilihan "Tampilkan" (keputusan user 2026-12-03).
+const PAGINASI_PAPAN = { ukuran: [3] as const, bawaan: 3 };
+
 export function PapanProgres({
   progres,
   komponen,
@@ -124,7 +128,11 @@ export function PapanProgres({
       return beda !== 0 ? beda : a.satuanKerja.localeCompare(b.satuanKerja, "id-ID");
     });
 
-  const paginasi = hitungPaginasi(tersaring.length, hal, per);
+  // Sedikit baris per halaman (bawaan 3): papan ini berdampingan dengan
+  // donat dan berada di bagian bawah halaman ADK - 84 unit sekaligus membuat
+  // halaman memanjang jauh ke bawah. Pindah halaman, bukan menggulir
+  // (keputusan user 2026-12-03).
+  const paginasi = hitungPaginasi(tersaring.length, hal, per, PAGINASI_PAPAN);
   const halamanIni = tersaring.slice(paginasi.mulai, paginasi.selesai);
 
   const hrefStatus = (s: StatusPapan) => {
@@ -156,7 +164,7 @@ export function PapanProgres({
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <nav aria-label="Saring status pengiriman">
+          <nav aria-label="Saring status pengiriman" className="shrink-0">
             <ul className="flex flex-wrap gap-2">
               {TAB.map((t) => {
                 const aktif = t.kunci === status;
@@ -177,7 +185,15 @@ export function PapanProgres({
             </ul>
           </nav>
 
-          <form method="get" action={`${basePath}#status-unit`} role="search" className="relative w-full sm:w-72">
+          {/* Cari SEBARIS dengan tab: ia yang menyusut (sampai 12rem) sebelum
+              turun ke baris baru - pada layar diperbesar / kartu sempit, kolom
+              cari yang lebarnya mati langsung turun ke bawah tab. */}
+          <form
+            method="get"
+            action={`${basePath}#status-unit`}
+            role="search"
+            className="relative w-full sm:ml-auto sm:w-auto sm:min-w-48 sm:max-w-72 sm:flex-1"
+          >
             {Object.entries(paramDasar).map(([k, v]) => (
               <input key={k} type="hidden" name={k} value={v} />
             ))}
@@ -218,7 +234,9 @@ export function PapanProgres({
               <tr className="border-b border-line bg-surface-2/60 text-[11px] font-semibold uppercase tracking-wide text-muted">
                 <th className="col-nama px-4 py-3">Satuan Kerja</th>
                 <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Catatan</th>
+                {/* Rata kiri seperti isinya (form Kembalikan / alasan PPABP) -
+                    judul rata tengah di atas isi rata kiri terlihat meleset. */}
+                <th className="px-3 py-3 text-left">Catatan</th>
               </tr>
             </thead>
             <tbody>
@@ -255,6 +273,7 @@ export function PapanProgres({
             namaParam={{ hal: "halUnit", per: "perUnit" }}
             anchor="status-unit"
             varian="ringan"
+            ukuran={PAGINASI_PAPAN.ukuran}
           />
         </div>
       </section>

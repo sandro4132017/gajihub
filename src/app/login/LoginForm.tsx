@@ -85,7 +85,7 @@ export function LoginForm() {
         disabled={pending}
         className="btn btn-primary mt-2 w-full rounded-xl py-3.5 text-base"
       >
-        {pending ? "Memproses..." : "Masuk dengan akun uji coba"}
+        {pending ? "Memproses..." : "Masuk"}
       </button>
 
       {/* role="alert" supaya kegagalan login ikut dibacakan pembaca layar */}
@@ -94,10 +94,6 @@ export function LoginForm() {
           {error}
         </p>
       )}
-
-      <p className="pt-2 text-center text-xs text-muted">
-        Khusus akun uji coba yang diberikan Admin Gajihub.
-      </p>
     </form>
   );
 }

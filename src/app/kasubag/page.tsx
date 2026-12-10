@@ -16,7 +16,7 @@ import {
 } from "../../business-logic/pengirimanUnit";
 import { URUTAN_SPTJM, pilihDokumenTerbaru, waktuTerakhir } from "../../business-logic/sptjmUnit";
 import { RiwayatKirimPeriode } from "./kirim/RiwayatKirimPeriode";
-import { periodePunyaRekapPresensi, resolvePeriode } from "../periodeDefault";
+import { periodePunyaRekapPresensi, resolvePeriodePenggajian } from "../periodeDefault";
 import { ambilAksesUnit } from "./access";
 import { AngkaNaik } from "./AngkaNaik";
 import { persenTeks } from "../../components/charts/KitGrafik";
@@ -113,8 +113,8 @@ export default async function KasubagDashboardPage({
   // membuat periode yang belum pernah dihitung tidak akan pernah muncul.
   //
   // Periode bawaan melewati bulan berjalan (datanya belum final) dan menjaga
-  // `?bulan=abc` - lihat resolvePeriode().
-  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
+  // `?bulan=abc` - lihat resolvePeriodePenggajian().
+  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriodePenggajian(
     bulan,
     tahun,
     periodePresensiUnit

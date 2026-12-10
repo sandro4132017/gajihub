@@ -5,12 +5,11 @@ import { getSessionAccount } from "../../../auth/getSessionAccount";
 import { canGenerateAdk, canKembalikanRekapUnit, type AuthUser } from "../../../auth/permissions";
 import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
 import { NAMA_BULAN } from "../../../lib/format/bulan";
-import { periodePunyaTukin, resolvePeriode } from "../../periodeDefault";
+import { periodePunyaTukin, resolvePeriodePenggajian } from "../../periodeDefault";
 import { kelompokkanPerBank } from "../../../business-logic/rekeningPegawai";
 import { SUMBER_DUMMY } from "../../../lib/dataUji";
 import { dataUangMakanHarian, type DataUangMakanHarian } from "./dataUangMakanHarian";
 import { dataUangLemburHarian } from "./dataUangLemburHarian";
-import { PratinjauAdkUangMakan } from "./PratinjauAdkUangMakan";
 import { PratinjauAdkUangLembur } from "./PratinjauAdkUangLembur";
 import {
   TAMPILKAN_ADK_LEMBUR,
@@ -31,7 +30,7 @@ import { bacaStatusPapan } from "../../kasubag/kirim/PapanProgres";
 import { HALAMAN } from "../../../components/layout/layoutHalaman";
 import { SumberAcuan } from "../../../components/shared/SumberAcuan";
 import { PanelTteSptjmPpk } from "./PanelTteSptjmPpk";
-import { FiDownload, FiAlertCircle, FiExternalLink } from "react-icons/fi";
+import { FiDownload, FiAlertCircle, FiExternalLink, FiArrowRight } from "react-icons/fi";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +76,7 @@ export default async function ExportAdkPage({
     return <AksesDitolak pesan="Peran kamu tidak berwenang mengekspor ADK." />;
   }
 
-  const periode = resolvePeriode(bulan, tahun, await periodePunyaTukin());
+  const periode = resolvePeriodePenggajian(bulan, tahun, await periodePunyaTukin());
   const periodeBulan = String(periode.bulan);
   const periodeTahun = String(periode.tahun);
   const bln = Number(periodeBulan);
@@ -714,23 +713,38 @@ export default async function ExportAdkPage({
                   </div>
                 )}
 
-              {(adkDipilih === "uang-makan" ? pratinjauUm.pegawai.length : pratinjauLembur.pegawai.length) > 0 && (
+              {/* Pratinjau Uang Makan TIDAK dibuka di sini: grid hariannya sudah ada
+                  di halaman Uang Makan (menu samping), lengkap dengan rincian per
+                  pegawai. Tautan ini membawa periode & unit yang sama supaya
+                  filternya langsung terisi. */}
+              {adkDipilih === "uang-makan" && pratinjauUm.pegawai.length > 0 && (
+                <Link
+                  href={`/uang-makan?${new URLSearchParams({
+                    bulan: periodeBulan,
+                    tahun: periodeTahun,
+                    ...(satkerTerpilih ? { satker: satkerTerpilih } : {}),
+                  }).toString()}#pratinjau-adk`}
+                  className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm font-bold text-ink no-underline transition hover:border-biru"
+                >
+                  <span>Pratinjau grid kehadiran harian uang makan</span>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-biru-deep underline">
+                    Buka di halaman Uang Makan
+                    <FiArrowRight aria-hidden className="size-3.5" />
+                  </span>
+                </Link>
+              )}
+
+              {adkDipilih === "uang-lembur" && pratinjauLembur.pegawai.length > 0 && (
                 <details className="group mt-3 rounded-xl border border-line p-3">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
-                    <span>
-                      Pratinjau grid {adkDipilih === "uang-makan" ? "kehadiran harian uang makan" : "jam lembur harian"}
-                    </span>
+                    <span>Pratinjau grid jam lembur harian</span>
                     <span className="text-xs font-semibold text-biru-deep underline">
                       <span className="group-open:hidden">Buka pratinjau</span>
                       <span className="hidden group-open:inline">Tutup</span>
                     </span>
                   </summary>
                   <div className="mt-3 border-t border-line-2 pt-3">
-                    {adkDipilih === "uang-makan" ? (
-                      <PratinjauAdkUangMakan data={pratinjauUm} periodeBulan={bln} periodeTahun={thn} />
-                    ) : (
-                      <PratinjauAdkUangLembur data={pratinjauLembur} periodeBulan={bln} periodeTahun={thn} terbuka />
-                    )}
+                    <PratinjauAdkUangLembur data={pratinjauLembur} periodeBulan={bln} periodeTahun={thn} terbuka />
                   </div>
                 </details>
               )}
@@ -854,6 +868,7 @@ function BarisBerkas({
       <div className="flex shrink-0 items-center gap-2">
         <a
           href={hrefXlsx}
+          download
           className="inline-flex items-center gap-1.5 rounded-lg bg-navy px-3.5 py-2 text-xs font-bold text-white no-underline transition hover:bg-navy-deep"
         >
           <FiDownload className="size-4" />
@@ -861,6 +876,7 @@ function BarisBerkas({
         </a>
         <a
           href={hrefTxt}
+          download
           className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-xs font-medium text-ink-2 no-underline transition hover:border-muted"
         >
           <FiDownload className="size-3.5" />

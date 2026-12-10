@@ -5,7 +5,7 @@ import { AksesDitolak } from "../../../components/feedback/AksesDitolak";
 import { FilterBar } from "../../../components/forms/FilterBar";
 import { resolveSatuanKerjaListUntukFilter } from "../../dashboardScope";
 import { NAMA_BULAN } from "../../../lib/format/bulan";
-import { periodePunyaPredikatKinerja, resolvePeriode } from "../../periodeDefault";
+import { periodePunyaPredikatKinerja, resolvePeriodePenggajian } from "../../periodeDefault";
 import { ambilAksesUnit } from "../access";
 import { TUKIN_POKOK_PER_KELAS_JABATAN } from "../../../business-logic/tarifTukinPokok";
 import { rincianTukinTersimpan } from "../../../business-logic/rincianTukinTersimpan";
@@ -133,7 +133,7 @@ export default async function KalkulasiUnitPage({
   // saat salah satunya digeser, yang satunya tidak boleh ikut bergeser diam-diam.
   const bolehExportRekap = canExportRekapUnit(authUser, satkerEfektif);
 
-  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
+  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriodePenggajian(
     bulan,
     tahun,
     await periodePunyaPredikatKinerja(satkerEfektif)

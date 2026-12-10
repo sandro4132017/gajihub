@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FiChevronLeft, FiChevronRight } from "react-icons/fi";
 
 // ============================================================================
 // PAGINASI BERBASIS URL
@@ -38,12 +39,17 @@ export interface HasilPaginasi {
 export function hitungPaginasi(
   totalBaris: number,
   hal: string | undefined,
-  per: string | undefined
+  per: string | undefined,
+  /**
+   * Pilihan ukuran & bawaan khusus satu tabel (mis. papan progres unit yang
+   * cukup 3 baris per halaman supaya kartunya tidak memanjang). Tanpa ini
+   * dipakai UKURAN_HALAMAN / UKURAN_HALAMAN_DEFAULT. HARUS sama dengan prop
+   * `ukuran` di <Paginasi>.
+   */
+  opsi: { ukuran: readonly number[]; bawaan: number } = { ukuran: UKURAN_HALAMAN, bawaan: UKURAN_HALAMAN_DEFAULT }
 ): HasilPaginasi {
   const diminta = Number(per);
-  const perHalaman = (UKURAN_HALAMAN as readonly number[]).includes(diminta)
-    ? diminta
-    : UKURAN_HALAMAN_DEFAULT;
+  const perHalaman = opsi.ukuran.includes(diminta) ? diminta : opsi.bawaan;
 
   const totalHalaman = Math.max(1, Math.ceil(totalBaris / perHalaman));
   const halamanDiminta = Number(hal);
@@ -86,6 +92,7 @@ export function Paginasi({
   namaParam = { hal: "hal", per: "per" },
   anchor,
   varian = "bawaan",
+  ukuran = UKURAN_HALAMAN,
 }: {
   /** Path halaman tanpa query, mis. "/kasubag/kalkulasi". */
   basePath: string;
@@ -104,6 +111,8 @@ export function Paginasi({
   anchor?: string;
   /** "ringan": tombol tanpa latar, tiga kelompok kiri-tengah-kanan (Kalkulasi Unit). */
   varian?: "bawaan" | "ringan";
+  /** Pilihan "Tampilkan" - sama dengan `opsi.ukuran` di hitungPaginasi. Satu nilai = pilihan disembunyikan. */
+  ukuran?: readonly number[];
 }) {
   const url = (halaman: number, perHalaman: number) => {
     const q = new URLSearchParams(params);
@@ -121,10 +130,10 @@ export function Paginasi({
     ? "rounded-md border border-ink-2/40 bg-surface px-2 py-1 text-xs font-bold text-ink"
     : "rounded-lg border border-teal-deep bg-teal-deep/10 px-2.5 py-1.5 text-xs font-bold text-teal-deep";
   const panah = ringan
-    ? "rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink-2 hover:border-muted"
+    ? "grid size-7 place-items-center rounded-md border border-line bg-surface text-ink-2 hover:border-muted"
     : tombol;
   const mati = ringan
-    ? "px-2.5 py-1 text-xs font-medium text-muted/50"
+    ? "grid size-7 place-items-center text-muted/50"
     : "rounded-lg border border-line-2 px-2.5 py-1.5 text-xs font-semibold text-muted/50";
 
   return (
@@ -143,9 +152,11 @@ export function Paginasi({
       </p>
 
       <div className={ringan ? "contents" : "flex flex-wrap items-center gap-3"}>
+        {/* Satu ukuran saja = tidak ada yang bisa dipilih: "Tampilkan" disembunyikan. */}
+        {ukuran.length > 1 && (
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted">Tampilkan</span>
-          {UKURAN_HALAMAN.map((n) => (
+          {ukuran.map((n) => (
             <Link
               key={n}
               // Pindah ukuran halaman SELALU kembali ke halaman 1 - kalau
@@ -161,15 +172,26 @@ export function Paginasi({
             </Link>
           ))}
         </div>
+        )}
 
         {totalHalaman > 1 && (
-          <div className={`flex flex-wrap items-center gap-1.5 ${ringan ? "lg:justify-end" : ""}`}>
+          // Varian ringan: panah IKON (bukan kata "Sebelumnya/Berikutnya") dan
+          // TIDAK membungkus - deretan nomor terpecah dua baris di kartu sempit
+          // terlihat berantakan (masukan user 2026-12-03).
+          <div className={`flex items-center gap-1.5 ${ringan ? "flex-nowrap lg:justify-end" : "flex-wrap"}`}>
             {halaman > 1 ? (
-              <Link href={url(halaman - 1, perHalaman)} className={panah} rel="prev">
-                Sebelumnya
+              <Link
+                href={url(halaman - 1, perHalaman)}
+                className={panah}
+                rel="prev"
+                aria-label={ringan ? "Halaman sebelumnya" : undefined}
+              >
+                {ringan ? <FiChevronLeft className="size-4" aria-hidden="true" /> : "Sebelumnya"}
               </Link>
             ) : (
-              <span className={mati}>Sebelumnya</span>
+              <span className={mati} aria-label={ringan ? "Halaman sebelumnya" : undefined}>
+                {ringan ? <FiChevronLeft className="size-4" aria-hidden="true" /> : "Sebelumnya"}
+              </span>
             )}
 
             {nomorHalaman(halaman, totalHalaman).map((n, i) =>
@@ -192,11 +214,18 @@ export function Paginasi({
             )}
 
             {halaman < totalHalaman ? (
-              <Link href={url(halaman + 1, perHalaman)} className={panah} rel="next">
-                Berikutnya
+              <Link
+                href={url(halaman + 1, perHalaman)}
+                className={panah}
+                rel="next"
+                aria-label={ringan ? "Halaman berikutnya" : undefined}
+              >
+                {ringan ? <FiChevronRight className="size-4" aria-hidden="true" /> : "Berikutnya"}
               </Link>
             ) : (
-              <span className={mati}>Berikutnya</span>
+              <span className={mati} aria-label={ringan ? "Halaman berikutnya" : undefined}>
+                {ringan ? <FiChevronRight className="size-4" aria-hidden="true" /> : "Berikutnya"}
+              </span>
             )}
           </div>
         )}

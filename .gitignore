@@ -5,7 +5,6 @@ coverage/
 
 .env
 .env.*
-# Contoh variabel TANPA nilai rahasia boleh dilacak.
 !.env.example
 !.env.*.example
 .claude/settings.local.json
@@ -23,17 +22,10 @@ docs/
 
 rekap-presensi-*
 log-sync/
-# Isi unggahan TIDAK dilacak; folder & .gitkeep-nya dilacak supaya struktur
-# direktorinya ikut ter-clone. (Pola lama `public/uploads/*` mengabaikan
-# subfolder, jadi pengecualian .gitkeep di dalamnya tidak pernah berlaku.)
 public/uploads/**
 !public/uploads/**/
 !public/uploads/**/.gitkeep
 
-# Penyimpanan privat unggahan (bukti dukung, PDF SPTJM) - disajikan hanya lewat
-# Route Handler berizin; JANGAN dilacak.
-# Garis miring di depan WAJIB: tanpa itu `storage/` juga mengabaikan folder kode
-# src/lib/storage/ dan kodenya tidak pernah ter-commit.
 /storage/
 
 *.dump
@@ -49,7 +41,6 @@ public/uploads/**
 !.claude/hooks/
 !.claude/settings.json
 
-# Akun demo lokal
 seed-akun-demo*.json
 
 # Artefak OS & editor
@@ -57,3 +48,18 @@ seed-akun-demo*.json
 Thumbs.db
 *.swp
 *.swo
+
+# Kunci & sertifikat (TTE BSrE, SSL) - jangan pernah masuk repo publik
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Log & sisa alat
+*.log
+npm-debug.log*
+.vercel/
+.vscode/
+.idea/
+
+next-env.d.ts

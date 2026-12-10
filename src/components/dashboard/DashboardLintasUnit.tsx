@@ -2,6 +2,7 @@ import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { barisWakil, kelompokkanBaris, type KomponenKirim } from "../../business-logic/pengirimanUnit";
 import { prisma } from "../../lib/prisma";
+import { periodeSebelumnya, periodeSekarang } from "../../app/periodeDefault";
 import type { AuthUser } from "../../auth/permissions";
 import { FilterBar } from "../forms/FilterBar";
 import { resolveSatkerEfektif, resolveSatuanKerjaListUntukFilter, satkerTerkunciUntukAkun } from "../../app/dashboardScope";
@@ -141,16 +142,7 @@ export async function DashboardLintasUnit({
 
   const satkerEfektif = resolveSatkerEfektif(authUser, satker);
   const tanpaPeriode = bulan === undefined && tahun === undefined;
-  // Daftar unit & periode terbaru saling lepas - diambil BERSAMAAN.
-  const [satuanKerjaRows, terbaru] = await Promise.all([
-    daftarSatuanKerja(),
-    tanpaPeriode
-      ? prisma.tukinCalculation.findFirst({
-          orderBy: [{ periodeTahun: "desc" }, { periodeBulan: "desc" }],
-          select: { periodeBulan: true, periodeTahun: true },
-        })
-      : Promise.resolve(null),
-  ]);
+  const satuanKerjaRows = await daftarSatuanKerja();
   const satuanKerjaList = resolveSatuanKerjaListUntukFilter(authUser, satuanKerjaRows.map((r) => r.satuanKerja));
 
   // "SEMUA BULAN" DIHORMATI, tidak lagi diam-diam diganti periode terbaru.
@@ -171,8 +163,11 @@ export async function DashboardLintasUnit({
   let periodeBulan = bulan ? Number(bulan) : undefined;
   let periodeTahun = tahun ? Number(tahun) : undefined;
   if (tanpaPeriode) {
-    periodeBulan = terbaru?.periodeBulan;
-    periodeTahun = terbaru?.periodeTahun;
+    // Bawaan halaman penggajian = BULAN SEBELUMNYA (lihat periodeDefault.ts) -
+    // dulu periode Tukin terbaru yang ada datanya.
+    const bawaan = periodeSebelumnya(periodeSekarang());
+    periodeBulan = bawaan.bulan;
+    periodeTahun = bawaan.tahun;
   }
 
   // Dirakit dari yang BENAR-BENAR terisi. Bulan kosong + tahun terisi berarti

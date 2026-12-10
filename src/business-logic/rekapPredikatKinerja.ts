@@ -62,6 +62,8 @@ export interface BarisRekapPredikat {
   predikatLabel: string;
   predikat: PredikatKinerja;
   nilaiAngka: number;
+  /** Nomor baris Excel asal baris ini - dipakai melaporkan NIP kembar. */
+  nomorBaris?: number;
 }
 
 export interface BarisRekapDilewati {
@@ -81,6 +83,53 @@ export interface HasilParseRekapPredikat {
   unitPenilaian: string | null;
   baris: BarisRekapPredikat[];
   dilewati: BarisRekapDilewati[];
+  /** Berapa baris NIP kembar (predikat sama) yang digabung diam-diam. */
+  jumlahKembarDigabung?: number;
+}
+
+/** Alasan generik (tanpa NIP/predikat) supaya penggabung alasan bisa mengelompokkannya. */
+export const ALASAN_NIP_KEMBAR_BEDA =
+  "NIP muncul lebih dari sekali dengan predikat berbeda - tidak bisa dipastikan mana yang benar, periksa file e-Kinerja";
+
+/**
+ * Gabungkan baris NIP kembar dalam satu sheet.
+ *  - Predikat SAMA: digabung diam-diam, baris pertama dipakai (file e-Kinerja
+ *    memuat tiap pegawai dua kali dengan isi identik).
+ *  - Predikat BERBEDA: SEMUA baris NIP itu ditolak. Memilih salah satu berarti
+ *    menebak angka yang menentukan 70% tunjangan kinerja orang itu.
+ */
+export function gabungkanBarisKembar<T extends { nip: string; predikat: PredikatKinerja; nomorBaris?: number }>(
+  baris: T[]
+): { baris: T[]; ditolak: BarisRekapDilewati[]; jumlahKembarDigabung: number } {
+  const kelompok = new Map<string, T[]>();
+  for (const b of baris) {
+    const daftar = kelompok.get(b.nip);
+    if (daftar) daftar.push(b);
+    else kelompok.set(b.nip, [b]);
+  }
+
+  const hasil: T[] = [];
+  const ditolak: BarisRekapDilewati[] = [];
+  let jumlahKembarDigabung = 0;
+  for (const [nip, daftar] of kelompok) {
+    if (daftar.length === 1) {
+      hasil.push(daftar[0]);
+      continue;
+    }
+    const beda = daftar.some((b) => b.predikat !== daftar[0].predikat);
+    if (beda) {
+      for (const b of daftar) {
+        ditolak.push({ nomorBaris: b.nomorBaris ?? 0, nip, alasan: ALASAN_NIP_KEMBAR_BEDA });
+      }
+    } else {
+      hasil.push(daftar[0]);
+      jumlahKembarDigabung += daftar.length - 1;
+    }
+  }
+  // Urutan asli file dipertahankan.
+  hasil.sort((a, b) => (a.nomorBaris ?? 0) - (b.nomorBaris ?? 0));
+  ditolak.sort((a, b) => a.nomorBaris - b.nomorBaris);
+  return { baris: hasil, ditolak, jumlahKembarDigabung };
 }
 
 function teks(nilai: unknown): string | null {
@@ -237,12 +286,38 @@ export function parseRekapPredikatKinerja(matriks: unknown[][]): HasilParseRekap
     // sebagai masalah - kalau ADA isi tapi NIP-nya kosong, baru dilaporkan.
     const adaIsi = row.some((sel) => teks(sel) !== null);
     if (!adaIsi) continue;
+
+    const selPredikat = kolPredikat >= 0 ? teks(row[kolPredikat]) : null;
+
+    // Judul kolom yang diulang di tengah sheet (blok kedua) - bukan data.
+    if (nip?.toLowerCase() === "nip" || selPredikat?.toLowerCase() === "predikat kinerja periodik") continue;
+
+    // Kepala blok yang diulang (instansi / unit / periode): tanpa NIP, tanpa
+    // predikat, dan HANYA satu sel teks di kolom paling kiri yang bukan kolom
+    // data. Baris data yang NIP-nya kosong tapi punya predikat/nama TIDAK
+    // kena aturan ini - itu tetap dilaporkan di bawah.
+    if (!nip && !selPredikat && teksKepalaBlok(row, [kolNip, kolNama, kolJabatan, kolPredikat]) !== null) {
+      const kepala = teksKepalaBlok(row, [kolNip, kolNama, kolJabatan, kolPredikat])!;
+      if (/periode/i.test(kepala)) {
+        const p = parsePeriodeRekap(kepala);
+        if (!p.ok) {
+          return { ...kosong, error: `Ada baris periode di tengah sheet (baris ${nomorBaris}) yang tidak bisa dibaca - ${p.alasan}.` };
+        }
+        if (p.bulan !== periode.bulan || p.tahun !== periode.tahun) {
+          return {
+            ...kosong,
+            error: `Sheet ini memuat lebih dari satu periode (baris ${nomorBaris}: bulan ${p.bulan}/${p.tahun}, kepala sheet: ${periode.bulan}/${periode.tahun}) - pisahkan per periode.`,
+          };
+        }
+      }
+      continue;
+    }
     if (!nip) {
       dilewati.push({ nomorBaris, nip: null, alasan: "kolom NIP kosong" });
       continue;
     }
 
-    const predikatLabel = teks(row[kolPredikat]);
+    const predikatLabel = selPredikat;
     if (!predikatLabel) {
       dilewati.push({ nomorBaris, nip, alasan: "kolom Predikat Kinerja Periodik kosong" });
       continue;
@@ -267,15 +342,33 @@ export function parseRekapPredikatKinerja(matriks: unknown[][]): HasilParseRekap
       predikatLabel,
       predikat,
       nilaiAngka: konversiPredikatKeNilaiPersen(predikat),
+      nomorBaris,
     });
   }
+
+  const gabung = gabungkanBarisKembar(baris);
+  for (const d of gabung.ditolak) dilewati.push(d);
+  dilewati.sort((a, b) => a.nomorBaris - b.nomorBaris);
 
   return {
     periodeBulan: periode.bulan,
     periodeTahun: periode.tahun,
     instansi,
     unitPenilaian,
-    baris,
+    baris: gabung.baris,
     dilewati,
+    jumlahKembarDigabung: gabung.jumlahKembarDigabung,
   };
+}
+
+/**
+ * Teks kepala blok kalau baris ini cuma berisi SATU sel teks non-angka di
+ * kolom pertama yang bukan kolom data; selain itu null.
+ */
+function teksKepalaBlok(row: unknown[], kolomData: number[]): string | null {
+  const terisi = row.map((s, i) => ({ t: teks(s), i })).filter((x) => x.t !== null);
+  if (terisi.length !== 1) return null;
+  const { t, i } = terisi[0];
+  if (kolomData.includes(i) || /^\d+$/.test(t!)) return null;
+  return t;
 }

@@ -187,3 +187,112 @@ describe("normalisasiPredikat", () => {
     expect(normalisasiPredikat(123)).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Sheet yang memuat tiap pegawai DUA kali (blok kedua dengan/ tanpa kepala ulang)
+// ---------------------------------------------------------------------------
+import { gabungkanBarisKembar, ALASAN_NIP_KEMBAR_BEDA } from "../rekapPredikatKinerja";
+
+const KEPALA = [
+  ["3013 - Kementerian Ketenagakerjaan", null, null, null, null, null, null],
+  ["Subbagian Tata Usaha", null, null, null, null, null, null],
+  ["Periode Bulanan 6 Tahun 2026", null, null, null, null, null, null],
+  [null, null, null, null, null, null, null],
+];
+const JUDUL = ["No", "NIP", "Nama", "Jabatan", "Rating Hasil Kinerja", "Rating Perilaku Kerja", "Predikat Kinerja Periodik"];
+const dataRow = (no: number, nip: string, predikat: string) => [no, nip, `PEGAWAI ${nip}`, "Analis", "Sesuai Ekspektasi", "Sesuai Ekspektasi", predikat];
+
+describe("parseRekapPredikatKinerja - blok data berulang & NIP kembar", () => {
+  it("judul kolom yang diulang dilewati diam-diam", () => {
+    const hasil = parseRekapPredikatKinerja([...KEPALA, JUDUL, dataRow(1, "NIP-A", "Baik"), JUDUL, dataRow(2, "NIP-B", "Baik")]);
+    expect(hasil.dilewati).toEqual([]);
+    expect(hasil.baris.map((b) => b.nip)).toEqual(["NIP-A", "NIP-B"]);
+  });
+
+  it("blok kedua DENGAN kepala ulang (periode sama): kembar sama digabung, tidak ada laporan", () => {
+    const hasil = parseRekapPredikatKinerja([
+      ...KEPALA,
+      JUDUL,
+      dataRow(1, "NIP-A", "Baik"),
+      dataRow(2, "NIP-B", "Sangat Baik"),
+      [],
+      ["3013 - Kementerian Ketenagakerjaan"],
+      ["Subbagian Tata Usaha"],
+      ["Periode Bulanan 6 Tahun 2026"],
+      [],
+      JUDUL,
+      dataRow(1, "NIP-A", "Baik"),
+      dataRow(2, "NIP-B", "Sangat Baik"),
+    ]);
+    expect(hasil.error).toBeUndefined();
+    expect(hasil.dilewati).toEqual([]);
+    expect(hasil.baris).toHaveLength(2);
+    expect(hasil.jumlahKembarDigabung).toBe(2);
+  });
+
+  it("blok kedua TANPA kepala ulang juga aman", () => {
+    const hasil = parseRekapPredikatKinerja([
+      ...KEPALA,
+      JUDUL,
+      dataRow(1, "NIP-A", "Baik"),
+      dataRow(1, "NIP-A", "Baik"),
+    ]);
+    expect(hasil.dilewati).toEqual([]);
+    expect(hasil.baris).toHaveLength(1);
+    expect(hasil.jumlahKembarDigabung).toBe(1);
+    expect(hasil.baris[0].nomorBaris).toBe(6);
+  });
+
+  it("kembar dengan predikat BERBEDA: semua baris NIP itu ditolak dengan alasan generik", () => {
+    const hasil = parseRekapPredikatKinerja([
+      ...KEPALA,
+      JUDUL,
+      dataRow(1, "NIP-A", "Baik"),
+      dataRow(2, "NIP-B", "Baik"),
+      dataRow(3, "NIP-A", "Kurang"),
+    ]);
+    expect(hasil.baris.map((b) => b.nip)).toEqual(["NIP-B"]);
+    expect(hasil.dilewati).toHaveLength(2);
+    expect(hasil.dilewati.every((d) => d.nip === "NIP-A" && d.alasan === ALASAN_NIP_KEMBAR_BEDA)).toBe(true);
+    expect(hasil.dilewati.map((d) => d.nomorBaris)).toEqual([6, 8]);
+  });
+
+  it("baris Periode di tengah sheet yang BERBEDA dari kepala -> error untuk sheet itu", () => {
+    const hasil = parseRekapPredikatKinerja([
+      ...KEPALA,
+      JUDUL,
+      dataRow(1, "NIP-A", "Baik"),
+      ["Periode Bulanan 7 Tahun 2026"],
+      JUDUL,
+      dataRow(1, "NIP-A", "Kurang"),
+    ]);
+    expect(hasil.error).toContain("lebih dari satu periode");
+    expect(hasil.baris).toEqual([]);
+  });
+
+  it("baris data ber-predikat tapi NIP kosong TETAP dilaporkan (tidak ikut tersembunyi)", () => {
+    const hasil = parseRekapPredikatKinerja([...KEPALA, JUDUL, dataRow(1, "NIP-A", "Baik"), [2, null, "TANPA NIP", null, null, null, "Baik"]]);
+    expect(hasil.baris).toHaveLength(1);
+    expect(hasil.dilewati.map((d) => d.alasan)).toEqual(["kolom NIP kosong"]);
+  });
+
+  it("baris dengan nama tapi tanpa NIP dan tanpa predikat juga tetap dilaporkan", () => {
+    const hasil = parseRekapPredikatKinerja([...KEPALA, JUDUL, [2, null, "TANPA NIP", null, null, null, null]]);
+    expect(hasil.dilewati.map((d) => d.alasan)).toEqual(["kolom NIP kosong"]);
+  });
+});
+
+describe("gabungkanBarisKembar", () => {
+  const b = (nip: string, predikat: "BAIK" | "KURANG", nomorBaris: number) => ({ nip, predikat, nomorBaris });
+  it("tanpa kembar: tidak berubah", () => {
+    const r = gabungkanBarisKembar([b("X", "BAIK", 6), b("Y", "BAIK", 7)]);
+    expect(r.baris).toHaveLength(2);
+    expect(r.ditolak).toEqual([]);
+    expect(r.jumlahKembarDigabung).toBe(0);
+  });
+  it("tiga baris NIP sama predikat sama -> satu baris, dua digabung", () => {
+    const r = gabungkanBarisKembar([b("X", "BAIK", 6), b("X", "BAIK", 7), b("X", "BAIK", 8)]);
+    expect(r.baris).toHaveLength(1);
+    expect(r.jumlahKembarDigabung).toBe(2);
+  });
+});

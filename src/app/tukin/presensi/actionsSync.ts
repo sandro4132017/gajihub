@@ -23,7 +23,7 @@ import { canUploadRekapPresensi, type AuthUser } from "../../../auth/permissions
 import { satkerTerkunciUntukAkun } from "../../dashboardScope";
 import { tarikPresensiPeriode } from "../../../adapters/EpresensiAdapter";
 import { simpanHasilPresensiMassal } from "../../../jobs/simpanRekapPresensi";
-import { kunciSatkerPeriode, satkerPeriodeTerkunci } from "../../../lib/kunciKirimDb";
+import { alasanPresensiTerkunci, komponenTerkirimPerSatker, kunciSatkerPeriode } from "../../../lib/kunciKirimDb";
 import { muatKendalaPeriode, muatKoreksiPeriode } from "../../../lib/kendalaPresensi";
 import { muatPerintahLemburPeriode } from "../../../lib/lembur/muatPerintahLembur";
 import { muatHariLiburPeriode } from "../../../lib/hariLibur";
@@ -124,7 +124,9 @@ export async function tarikPresensiEpresensiAction(
     // Unit yang rekapnya (komponen mana pun) sudah dikirim ke PPABP TIDAK
     // ditimpa presensinya - presensi membentuk Tukin dan uang makan, dan
     // menimpanya membuat angka terkirim basi tanpa jalan perbaikan.
-    const terkunci = await satkerPeriodeTerkunci(prisma, [{ bulan, tahun }], "APA_PUN");
+    // Komponennya ikut diambil supaya alasan tolaknya menyebut komponen mana
+    // yang masih menahan (pengembalian PPABP berlaku per komponen).
+    const terkunci = await komponenTerkirimPerSatker(prisma, [{ bulan, tahun }]);
 
     let kejadianDikecualikan = 0;
     for (const p of tarikan.pegawai) {
@@ -133,8 +135,9 @@ export async function tarikPresensiEpresensiAction(
         catat("NIP belum ada di data Pegawai Gajihub");
         continue;
       }
-      if (terkunci.has(kunciSatkerPeriode(pegawai.satuanKerja, bulan, tahun))) {
-        catat("rekap unit periode ini sudah dikirim ke PPABP (terkunci) - minta PPABP mengembalikannya dulu");
+      const komponenTertahan = terkunci.get(kunciSatkerPeriode(pegawai.satuanKerja, bulan, tahun));
+      if (komponenTertahan?.length) {
+        catat(alasanPresensiTerkunci(komponenTertahan));
         continue;
       }
       if (!canUploadRekapPresensi(authUser, pegawai.satuanKerja)) {

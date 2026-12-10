@@ -17,7 +17,7 @@ import { SumberAcuan } from "../../components/shared/SumberAcuan";
 import { lemburTeks } from "../../lib/format/presensiTampilan";
 import { Paginasi, hitungPaginasi } from "../../components/tables/Paginasi";
 import { NAMA_BULAN } from "../../lib/format/bulan";
-import { periodePunyaUangLembur, resolvePeriode } from "../periodeDefault";
+import { periodePunyaUangLembur, resolvePeriodePenggajian } from "../periodeDefault";
 import { dataUangLemburHarian } from "../ppabp/adk/dataUangLemburHarian";
 import { PratinjauAdkUangLembur } from "../ppabp/adk/PratinjauAdkUangLembur";
 import Link from "next/link";
@@ -88,7 +88,7 @@ export default async function UangLemburPage({
   //
   // Bawaannya periode TERBARU yang sudah punya baris lembur DAN bulannya sudah
   // lewat, aturan yang sama dengan seluruh halaman berperiode lain.
-  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
+  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriodePenggajian(
     bulan,
     tahun,
     await periodePunyaUangLembur()

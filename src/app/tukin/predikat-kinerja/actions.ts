@@ -7,8 +7,21 @@ import { read, utils } from "xlsx";
 import { prisma } from "../../../lib/prisma";
 import { getSessionAccount, ambilUserSesi } from "../../../auth/getSessionAccount";
 import { canUploadRekapPredikatKinerja, type AuthUser } from "../../../auth/permissions";
-import { parseRekapPredikatKinerja, type BarisRekapPredikat } from "../../../business-logic/rekapPredikatKinerja";
+import { ALASAN_NIP_KEMBAR_BEDA, parseRekapPredikatKinerja, type BarisRekapPredikat } from "../../../business-logic/rekapPredikatKinerja";
 import { dikecualikanPotonganKehadiran } from "../../../business-logic/pejabatPimpinanTinggi";
+import {
+  deduplikasiAntarSheet,
+  klasifikasiBaris,
+  kunciNipPeriode,
+  kunciPegawaiPeriode,
+  perluDitulis,
+  perluHitungUlangTukin,
+  susunRingkasanSheet,
+  susunUpsertPredikat,
+  type DataLamaPredikat,
+  type ItemRingkasan,
+  type RingkasanSheet,
+} from "../../../business-logic/selisihPredikatKinerja";
 
 /**
  * Upload file "Rekap Penilaian" dari e-Kinerja BKN -> tabel PredikatKinerja
@@ -45,16 +58,18 @@ const MAKS_UKURAN_FILE = 8 * 1024 * 1024;
 const MAKS_TOTAL_UKURAN = 9 * 1024 * 1024;
 const UKURAN_BATCH = 50;
 
-export interface RingkasanPeriodePredikat {
+/**
+ * Satu entri per sheet - termasuk sheet yang SEMUA barisnya ditolak/terkunci
+ * (jumlahTersimpan 0). `jumlahTersimpan` = baru + berubah = yang benar-benar
+ * ditulis; baris yang sama dengan data tersimpan tidak ditulis ulang.
+ */
+export interface RingkasanPeriodePredikat extends RingkasanSheet {
   /** Nama file asalnya - penting sejak upload bisa beberapa file sekaligus. */
   namaFile: string;
   namaSheet: string;
   periodeBulan: number;
   periodeTahun: number;
   unitPenilaian: string | null;
-  jumlahTersimpan: number;
-  perSatuanKerja: { satuanKerja: string; jumlah: number }[];
-  perPredikat: { predikat: string; jumlah: number }[];
 }
 
 /**
@@ -86,6 +101,8 @@ export interface KelengkapanPredikat {
   /** Berapa pegawai yang dikecualikan dari periode ini - keluar dari pembagi. */
   jumlahDikecualikan: number;
   sumberPenilaian: string[];
+  /** Rekap Tukin unit ini untuk periode itu sudah terkirim ke PPABP - predikat tidak bisa diubah. */
+  terkunci: boolean;
 }
 
 export interface UploadRekapPredikatFormState {
@@ -123,17 +140,6 @@ function kelompokkanAlasan(items: { nip: string | null; alasan: string }[]) {
   }));
 }
 
-function hitungPer<T>(items: T[], kunci: (item: T) => string) {
-  const peta = new Map<string, number>();
-  for (const item of items) {
-    const k = kunci(item);
-    peta.set(k, (peta.get(k) ?? 0) + 1);
-  }
-  return [...peta.entries()]
-    .map(([nama, jumlah]) => ({ nama, jumlah }))
-    .sort((a, b) => b.jumlah - a.jumlah);
-}
-
 type BarisSiapSimpan = BarisRekapPredikat & {
   pegawaiId: string;
   satuanKerja: string;
@@ -141,9 +147,18 @@ type BarisSiapSimpan = BarisRekapPredikat & {
   periodeTahun: number;
   namaFile: string;
   namaSheet: string;
+  /** Urutan file dalam upload ini. */
+  indeksFile: number;
   /** Unit penilai dari kepala file, bukan dari baris pegawainya. */
   unitPenilaian: string | null;
+  /** Rekap Tukin unitnya sudah terkirim ke PPABP: dibandingkan tapi tidak ditulis. */
+  terkunci: boolean;
 };
+
+/** Indeks file ikut di kunci supaya dua file bernama sama tidak bertabrakan. */
+function kunciSheet(indeksFile: number, namaFile: string, namaSheet: string): string {
+  return `${indeksFile}\u0000${namaFile}\u0000${namaSheet}`;
+}
 
 export async function uploadRekapPredikatAction(
   _state: UploadRekapPredikatFormState,
@@ -198,12 +213,13 @@ export async function uploadRekapPredikatAction(
     // (I/O di sini, pemetaannya tetap di business-logic)
     const sheetDilewati: { namaSheet: string; alasan: string }[] = [];
     const hasilPerSheet: {
+      indeksFile: number;
       namaFile: string;
       namaSheet: string;
       hasil: ReturnType<typeof parseRekapPredikatKinerja>;
     }[] = [];
 
-    for (const file of semuaFile) {
+    for (const [indeksFile, file] of semuaFile.entries()) {
       // Label sheet diberi nama file di depannya supaya laporan hasilnya tidak
       // ambigu waktu dua file sama-sama punya sheet bernama "Sheet1".
       const label = (namaSheet: string) => (semuaFile.length > 1 ? `${file.name} / ${namaSheet}` : namaSheet);
@@ -235,11 +251,14 @@ export async function uploadRekapPredikatAction(
           sheetDilewati.push({ namaSheet: label(namaSheet), alasan: hasil.error });
           continue;
         }
-        if (hasil.baris.length === 0) {
+        // Sheet tanpa baris diterima tapi ADA baris ditolak (mis. semua NIP kembar
+        // beda predikat) tetap dilaporkan sebagai periode "0 tersimpan" beserta
+        // alasan sebenarnya; yang benar-benar kosong baru dilewati generik.
+        if (hasil.baris.length === 0 && hasil.dilewati.length === 0) {
           sheetDilewati.push({ namaSheet: label(namaSheet), alasan: "tidak ada baris predikat yang bisa diproses" });
           continue;
         }
-        hasilPerSheet.push({ namaFile: file.name, namaSheet: label(namaSheet), hasil });
+        hasilPerSheet.push({ indeksFile, namaFile: file.name, namaSheet: label(namaSheet), hasil });
       }
     }
 
@@ -262,8 +281,13 @@ export async function uploadRekapPredikatAction(
     });
     const petaPegawai = new Map(pegawaiList.map((p) => [p.nip, p]));
 
+    // `dilewati` = daftar global baris ditolak (TANPA yang terkunci - itu
+    // dilaporkan per periode, bukan diulang di sini). `alasanPerSheet` = alasan
+    // penolakan per sheet, termasuk yang terkunci tidak.
     const dilewati: { nip: string | null; alasan: string }[] = [];
-    const siapSimpan: BarisSiapSimpan[] = [];
+    const alasanPerSheet = new Map<string, string[]>();
+    const kembarPerSheet = new Map<string, number>();
+    const kandidat: BarisSiapSimpan[] = [];
     // Unit yang rekap TUKIN-nya sudah dikirim ke PPABP tidak boleh berubah
     // predikatnya (keputusan user 2026-12-01).
     const tukinTerkunci = await satkerPeriodeTerkunci(
@@ -272,13 +296,22 @@ export async function uploadRekapPredikatAction(
       "TUKIN"
     );
 
-    for (const { namaFile, namaSheet, hasil } of hasilPerSheet) {
-      for (const d of hasil.dilewati) dilewati.push({ nip: d.nip, alasan: d.alasan });
+    for (const { indeksFile, namaFile, namaSheet, hasil } of hasilPerSheet) {
+      const ks = kunciSheet(indeksFile, namaFile, namaSheet);
+      const alasanSheet: string[] = [];
+      alasanPerSheet.set(ks, alasanSheet);
+      kembarPerSheet.set(ks, hasil.jumlahKembarDigabung ?? 0);
+      const tolak = (nip: string | null, alasan: string) => {
+        dilewati.push({ nip, alasan });
+        alasanSheet.push(alasan);
+      };
+
+      for (const d of hasil.dilewati) tolak(d.nip, d.alasan);
 
       for (const baris of hasil.baris) {
         const pegawai = petaPegawai.get(baris.nip);
         if (!pegawai) {
-          dilewati.push({ nip: baris.nip, alasan: "NIP tidak ditemukan di data Pegawai Gajihub" });
+          tolak(baris.nip, "NIP tidak ditemukan di data Pegawai Gajihub");
           continue;
         }
         // Otorisasi dicek PER BARIS terhadap satuan kerja PEGAWAI-nya, bukan
@@ -286,143 +319,174 @@ export async function uploadRekapPredikatAction(
         // Kasubag TU tidak bisa menulis predikat pegawai unit lain hanya
         // karena namanya ikut ada di file yang dia upload.
         if (!canUploadRekapPredikatKinerja(authUser, pegawai.satuanKerja)) {
-          dilewati.push({
-            nip: baris.nip,
-            alasan: `di luar kewenangan kamu (pegawai ${pegawai.satuanKerja})`,
-          });
+          tolak(baris.nip, `di luar kewenangan kamu (pegawai ${pegawai.satuanKerja})`);
           continue;
         }
-        if (tukinTerkunci.has(kunciSatkerPeriode(pegawai.satuanKerja, hasil.periodeBulan, hasil.periodeTahun))) {
-          dilewati.push({
-            nip: baris.nip,
-            alasan: "rekap Tukin unitnya sudah dikirim ke PPABP (terkunci) - minta PPABP mengembalikannya dulu",
-          });
-          continue;
-        }
-        siapSimpan.push({
+        // Baris di periode terkunci TETAP diteruskan (dibandingkan dengan data
+        // tersimpan supaya laporannya bisa bilang "sama" atau "berbeda"),
+        // tapi tidak akan ditulis.
+        kandidat.push({
           ...baris,
           pegawaiId: pegawai.id,
           satuanKerja: pegawai.satuanKerja,
           periodeBulan: hasil.periodeBulan,
           periodeTahun: hasil.periodeTahun,
+          indeksFile,
           namaFile,
           namaSheet,
           // Unit penilai dibaca dari baris kedua kepala file - satu file = satu
           // penilai. Bukan satuan kerja pegawainya (itu dari lookup NIP), dan
           // bukan isian user.
           unitPenilaian: hasil.unitPenilaian,
+          terkunci: tukinTerkunci.has(kunciSatkerPeriode(pegawai.satuanKerja, hasil.periodeBulan, hasil.periodeTahun)),
         });
       }
     }
 
-    if (siapSimpan.length === 0) {
-      return {
-        error: "Tidak ada baris yang bisa disimpan - semua dilewati, lihat alasannya di bawah.",
-        dilewati: kelompokkanAlasan(dilewati),
-        sheetDilewati: sheetDilewati.length > 0 ? sheetDilewati : undefined,
-      };
+    // NIP kembar antar sheet/file untuk periode yang sama: predikat berbeda ->
+    // semuanya ditolak; sama -> digabung.
+    // NIP yang sudah ditolak parser (kembar beda predikat) di satu sheet ikut
+    // menolak NIP yang sama di sheet/file lain untuk periode yang sama.
+    const nipDitolakParser = new Set<string>();
+    for (const { hasil } of hasilPerSheet) {
+      for (const d of hasil.dilewati) {
+        if (d.nip && d.alasan === ALASAN_NIP_KEMBAR_BEDA) {
+          nipDitolakParser.add(kunciNipPeriode(d.nip, hasil.periodeBulan, hasil.periodeTahun));
+        }
+      }
+    }
+    const dedup = deduplikasiAntarSheet(kandidat, nipDitolakParser);
+    for (const d of dedup.ditolak) {
+      dilewati.push({ nip: d.nip, alasan: dedup.alasanDitolak });
+      alasanPerSheet.get(kunciSheet(d.indeksFile, d.namaFile, d.namaSheet))?.push(dedup.alasanDitolak);
+    }
+    for (const d of dedup.digabung) {
+      const ks = kunciSheet(d.indeksFile, d.namaFile, d.namaSheet);
+      kembarPerSheet.set(ks, (kembarPerSheet.get(ks) ?? 0) + 1);
     }
 
-    // --- Simpan (upsert - aman kalau file yang sama di-upload ulang) ---
-    const sekarang = new Date();
-    const operasi = siapSimpan.map((b) =>
-      prisma.predikatKinerja.upsert({
+    // Data lama: SATU query, hanya untuk baris yang lolos kewenangan.
+    const periodeUnik = [
+      ...new Map(
+        dedup.dipakai.map((b) => [`${b.periodeBulan}|${b.periodeTahun}`, { bulan: b.periodeBulan, tahun: b.periodeTahun }])
+      ).values(),
+    ];
+    const petaLama = new Map<string, DataLamaPredikat>();
+    if (dedup.dipakai.length > 0) {
+      const lamaList = await prisma.predikatKinerja.findMany({
         where: {
-          pegawaiId_periodeBulan_periodeTahun: {
-            pegawaiId: b.pegawaiId,
-            periodeBulan: b.periodeBulan,
-            periodeTahun: b.periodeTahun,
-          },
+          pegawaiId: { in: dedup.dipakai.map((b) => b.pegawaiId) },
+          OR: periodeUnik.map((p) => ({ periodeBulan: p.bulan, periodeTahun: p.tahun })),
         },
-        create: {
-          pegawaiId: b.pegawaiId,
-          periodeBulan: b.periodeBulan,
-          periodeTahun: b.periodeTahun,
-          predikat: b.predikat,
-          nilaiAngka: b.nilaiAngka,
-          // Dua rating penyusun predikat, disimpan apa adanya dari file.
-          // TIDAK dipakai menghitung - lihat komentar model PredikatKinerja.
-          hasilKerja: b.ratingHasilKinerja,
-          perilakuKerja: b.ratingPerilakuKerja,
-          // Unit penilai dari kepala file - dipakai menampilkan sumber
-          // penilaian mana saja yang sudah masuk untuk periode itu.
-          unitPenilaian: b.unitPenilaian,
-          sourceSystem: "e-Kinerja BKN",
-          sourceSyncedAt: sekarang,
-          inputMethod: "MANUAL_UPLOAD",
+        select: {
+          pegawaiId: true,
+          periodeBulan: true,
+          periodeTahun: true,
+          predikat: true,
+          nilaiAngka: true,
+          hasilKerja: true,
+          perilakuKerja: true,
+          unitPenilaian: true,
+          sourceSystem: true,
+          inputMethod: true,
         },
-        update: {
-          predikat: b.predikat,
-          nilaiAngka: b.nilaiAngka,
-          hasilKerja: b.ratingHasilKinerja,
-          perilakuKerja: b.ratingPerilakuKerja,
-          unitPenilaian: b.unitPenilaian,
-          sourceSystem: "e-Kinerja BKN",
-          sourceSyncedAt: sekarang,
-          inputMethod: "MANUAL_UPLOAD",
-        },
-      })
-    );
+      });
+      for (const l of lamaList) petaLama.set(kunciPegawaiPeriode(l.pegawaiId, l.periodeBulan, l.periodeTahun), l);
+    }
+
+    const items = dedup.dipakai.map((b) => ({
+      ...b,
+      ...klasifikasiBaris(b, petaLama.get(kunciPegawaiPeriode(b.pegawaiId, b.periodeBulan, b.periodeTahun))),
+    }));
+    // Yang ditulis: baru / berubah, di periode yang tidak terkunci.
+    const tulis = items.filter((i) => !i.terkunci && perluDitulis(i.jenis));
+
+    // --- Simpan (upsert, batch) - HANYA yang baru atau berubah ---
+    // Aturan sourceSyncedAt (cap ulang hanya untuk nilai berubah) ada di
+    // susunUpsertPredikat, supaya bisa diuji tanpa database.
+    const sekarang = new Date();
+    const operasi = tulis.flatMap((b) => {
+      const u = susunUpsertPredikat(b, sekarang);
+      return u ? [prisma.predikatKinerja.upsert(u)] : [];
+    });
     for (let i = 0; i < operasi.length; i += UKURAN_BATCH) {
       await prisma.$transaction(operasi.slice(i, i + UKURAN_BATCH));
     }
 
-    // --- Ringkasan per periode + kalkulasi Tukin yang jadi basi ---
-    // Kalkulasi TIDAK dihitung ulang otomatis: recalculation mereset siklus
-    // approval (lihat catatan kalkulasi massal di CLAUDE.md), jadi
-    // keputusannya diserahkan ke user.
-    const ringkasanPerPeriode: RingkasanPeriodePredikat[] = [];
-    const perluHitungUlang: { periode: string; satuanKerja: string; jumlah: number }[] = [];
-
-    for (const { namaFile, namaSheet, hasil } of hasilPerSheet) {
-      const barisPeriode = siapSimpan.filter((b) => b.namaSheet === namaSheet);
-      if (barisPeriode.length === 0) continue;
-
-      ringkasanPerPeriode.push({
+    // --- Ringkasan per sheet (termasuk yang semua barisnya ditolak) ---
+    const ringkasanPerPeriode: RingkasanPeriodePredikat[] = hasilPerSheet.map(({ indeksFile, namaFile, namaSheet, hasil }) => {
+      const ks = kunciSheet(indeksFile, namaFile, namaSheet);
+      const itemSheet: ItemRingkasan[] = items.filter((i) => kunciSheet(i.indeksFile, i.namaFile, i.namaSheet) === ks);
+      return {
         namaFile,
         namaSheet,
         periodeBulan: hasil.periodeBulan,
         periodeTahun: hasil.periodeTahun,
         unitPenilaian: hasil.unitPenilaian,
-        jumlahTersimpan: barisPeriode.length,
-        perSatuanKerja: hitungPer(barisPeriode, (b) => b.satuanKerja).map((x) => ({
-          satuanKerja: x.nama,
-          jumlah: x.jumlah,
-        })),
-        perPredikat: hitungPer(barisPeriode, (b) => b.predikatLabel).map((x) => ({
-          predikat: x.nama,
-          jumlah: x.jumlah,
-        })),
-      });
+        ...susunRingkasanSheet(itemSheet, alasanPerSheet.get(ks) ?? [], kembarPerSheet.get(ks) ?? 0),
+      };
+    });
 
+    // --- Kalkulasi Tukin yang jadi basi ---
+    // Kalkulasi TIDAK dihitung ulang otomatis: recalculation mereset siklus
+    // approval (lihat catatan kalkulasi massal di CLAUDE.md), jadi
+    // keputusannya diserahkan ke user. Hanya baris baru/berubah NILAI yang
+    // membuat kalkulasi basi; satu query untuk semua periode.
+    const perluHitungUlang: { periode: string; satuanKerja: string; jumlah: number }[] = [];
+    const calonBasi = tulis.filter((i) => perluHitungUlangTukin(i.jenis));
+    if (calonBasi.length > 0) {
+      const petaSatker = new Map(
+        calonBasi.map((b) => [kunciPegawaiPeriode(b.pegawaiId, b.periodeBulan, b.periodeTahun), b.satuanKerja])
+      );
+      const periodeBasi = [
+        ...new Map(calonBasi.map((b) => [`${b.periodeBulan}|${b.periodeTahun}`, { bulan: b.periodeBulan, tahun: b.periodeTahun }])).values(),
+      ];
       const terdampak = await prisma.tukinCalculation.findMany({
         where: {
-          periodeBulan: hasil.periodeBulan,
-          periodeTahun: hasil.periodeTahun,
-          pegawaiId: { in: barisPeriode.map((b) => b.pegawaiId) },
+          pegawaiId: { in: calonBasi.map((b) => b.pegawaiId) },
+          OR: periodeBasi.map((p) => ({ periodeBulan: p.bulan, periodeTahun: p.tahun })),
         },
-        select: { pegawaiId: true },
+        select: { pegawaiId: true, periodeBulan: true, periodeTahun: true },
       });
-      const petaSatker = new Map(barisPeriode.map((b) => [b.pegawaiId, b.satuanKerja]));
-      for (const x of hitungPer(terdampak, (t) => petaSatker.get(t.pegawaiId) ?? "(tidak diketahui)")) {
-        perluHitungUlang.push({
-          periode: `${hasil.periodeBulan}/${hasil.periodeTahun}`,
-          satuanKerja: x.nama,
-          jumlah: x.jumlah,
-        });
+      const hitungan = new Map<string, { periode: string; satuanKerja: string; jumlah: number }>();
+      for (const t of terdampak) {
+        const satker = petaSatker.get(kunciPegawaiPeriode(t.pegawaiId, t.periodeBulan, t.periodeTahun));
+        if (!satker) continue;
+        const periode = `${t.periodeBulan}/${t.periodeTahun}`;
+        const k = `${periode}|${satker}`;
+        const ada = hitungan.get(k);
+        if (ada) ada.jumlah += 1;
+        else hitungan.set(k, { periode, satuanKerja: satker, jumlah: 1 });
       }
+      perluHitungUlang.push(...hitungan.values());
+    }
 
-      // SATU baris audit PER satuan kerja yang datanya tersentuh - bukan satu
-      // baris per berkas. Satu berkas rekap bisa memuat pegawai lintas unit,
-      // dan panel Notifikasi & Aktivitas men-scope per unit: kalau ditulis
-      // sebagai satu baris tanpa unit, unggahan ini tidak akan pernah muncul
-      // di panel unit manapun.
-      const jumlahPerSatker = new Map<string, number>();
-      for (const b of barisPeriode) {
-        jumlahPerSatker.set(b.satuanKerja, (jumlahPerSatker.get(b.satuanKerja) ?? 0) + 1);
+    // SATU baris audit PER satuan kerja per sheet yang datanya DITULIS - bukan
+    // satu baris per berkas. Satu berkas rekap bisa memuat pegawai lintas unit,
+    // dan panel Notifikasi & Aktivitas men-scope per unit. Satker tanpa
+    // perubahan tidak diaudit: tidak ada yang berubah. Kunci `jumlahBarisTersimpan`
+    // = yang ditulis; `menimpaInputManual` tidak masuk daftar putih panel Kabar
+    // (sengaja) - itu catatan untuk penelusuran audit.
+    const dataAudit: {
+      entitas: string;
+      entitasId: string;
+      aksi: string;
+      aktor: string;
+      satuanKerja: string;
+      dataSesudah: Record<string, string | number | null>;
+    }[] = [];
+    for (const { indeksFile, namaFile, namaSheet, hasil } of hasilPerSheet) {
+      const ks = kunciSheet(indeksFile, namaFile, namaSheet);
+      const perSatker = new Map<string, { ditulis: number; menimpaManual: number }>();
+      for (const b of tulis) {
+        if (kunciSheet(b.indeksFile, b.namaFile, b.namaSheet) !== ks) continue;
+        const cur = perSatker.get(b.satuanKerja) ?? { ditulis: 0, menimpaManual: 0 };
+        cur.ditulis += 1;
+        if (b.menimpaManual) cur.menimpaManual += 1;
+        perSatker.set(b.satuanKerja, cur);
       }
-      await prisma.auditTrail.createMany({
-        data: [...jumlahPerSatker.entries()].map(([satuanKerja, jumlah]) => ({
+      for (const [satuanKerja, c] of perSatker) {
+        dataAudit.push({
           entitas: "predikat_kinerja",
           entitasId: `${hasil.periodeBulan}/${hasil.periodeTahun}`,
           aksi: "CREATE",
@@ -433,12 +497,14 @@ export async function uploadRekapPredikatAction(
             namaSheet,
             periode: `${hasil.periodeBulan}/${hasil.periodeTahun}`,
             unitPenilaian: hasil.unitPenilaian,
-            jumlahBarisTersimpan: jumlah,
+            jumlahBarisTersimpan: c.ditulis,
+            menimpaInputManual: c.menimpaManual,
             sumber: "e-Kinerja BKN (upload manual)",
           },
-        })),
-      });
+        });
+      }
     }
+    if (dataAudit.length > 0) await prisma.auditTrail.createMany({ data: dataAudit });
 
     // --- VERIFIKASI KELENGKAPAN ---
     // Ditampilkan langsung di halaman upload, bukan cuma di halaman kalkulasi:
@@ -446,7 +512,8 @@ export async function uploadRekapPredikatAction(
     // penilai lain masih kurang. Dicek per satuan kerja + periode yang benar-
     // benar tersentuh upload ini, bukan seluruh kementerian.
     const kombinasi = new Map<string, { satuanKerja: string; periodeBulan: number; periodeTahun: number }>();
-    for (const b of siapSimpan) {
+    // Dari baris yang lolos kewenangan, termasuk yang "sama" dan yang terkunci.
+    for (const b of items) {
       kombinasi.set(`${b.satuanKerja}|${b.periodeBulan}|${b.periodeTahun}`, {
         satuanKerja: b.satuanKerja,
         periodeBulan: b.periodeBulan,
@@ -498,23 +565,54 @@ export async function uploadRekapPredikatAction(
           .slice(0, 10),
         jumlahDikecualikan: setDikecualikan.size,
         sumberPenilaian: [...new Set(punya.map((k) => k.unitPenilaian ?? "(sumber tidak tercatat)"))].sort(),
+        terkunci: tukinTerkunci.has(kunciSatkerPeriode(satuanKerja, periodeBulan, periodeTahun)),
       });
     }
 
-    revalidatePath("/tukin/predikat-kinerja");
-    revalidatePath("/kasubag/kalkulasi");
+    if (tulis.length > 0) {
+      revalidatePath("/tukin/predikat-kinerja");
+      revalidatePath("/kasubag/kalkulasi");
+    }
+
+    const jumlahBaru = ringkasanPerPeriode.reduce((a, r) => a + r.jumlahBaru, 0);
+    const jumlahBerubah = ringkasanPerPeriode.reduce((a, r) => a + r.jumlahBerubah, 0);
+    const jumlahSama = ringkasanPerPeriode.reduce((a, r) => a + r.jumlahSama, 0);
+    const jumlahMenimpaManual = ringkasanPerPeriode.reduce((a, r) => a + r.jumlahMenimpaManual, 0);
+    const jumlahTerkunci = ringkasanPerPeriode.reduce((a, r) => a + r.terkunci, 0);
+    const jumlahDitolak = dilewati.length + jumlahTerkunci;
     const jumlahPeriode = ringkasanPerPeriode.length;
-    const labelSumber =
-      semuaFile.length > 1 ? `${semuaFile.length} file` : `"${semuaFile[0].name}"`;
-    return {
-      success:
-        `${siapSimpan.length} predikat kinerja tersimpan dari ${labelSumber}` +
-        (jumlahPeriode > 1 ? ` - ${jumlahPeriode} periode/sheet sekaligus.` : "."),
+    const labelSumber = semuaFile.length > 1 ? `${semuaFile.length} file` : `"${semuaFile[0].name}"`;
+    const sisaDitolak = jumlahDitolak > 0 ? `, ${jumlahDitolak} ditolak` : "";
+    const sisaManual = jumlahMenimpaManual > 0 ? ` ${jumlahMenimpaManual} input manual ditimpa file BKN.` : "";
+
+    const umum = {
       ringkasanPerPeriode,
-      kelengkapan,
+      kelengkapan: kelengkapan.length > 0 ? kelengkapan : undefined,
       sheetDilewati: sheetDilewati.length > 0 ? sheetDilewati : undefined,
       dilewati: dilewati.length > 0 ? kelompokkanAlasan(dilewati) : undefined,
       perluHitungUlang: perluHitungUlang.length > 0 ? perluHitungUlang : undefined,
+    };
+
+    // Tidak ada satu baris pun yang diterima (semua ditolak / terkunci).
+    if (jumlahBaru + jumlahBerubah + jumlahSama === 0) {
+      return {
+        error: "Tidak ada baris yang bisa disimpan - semua ditolak atau terkunci, lihat alasannya di bawah.",
+        ...umum,
+      };
+    }
+    // Semua baris sama dengan yang tersimpan: bukan kesalahan.
+    if (jumlahBaru + jumlahBerubah === 0) {
+      return {
+        success: `Tidak ada perubahan - ${jumlahSama} baris sama dengan yang tersimpan${sisaDitolak} dari ${labelSumber}.`,
+        ...umum,
+      };
+    }
+    return {
+      success:
+        `${jumlahBaru} baru, ${jumlahBerubah} berubah, ${jumlahSama} sama (tidak ditulis ulang)${sisaDitolak} dari ${labelSumber}` +
+        (jumlahPeriode > 1 ? ` - ${jumlahPeriode} periode/sheet sekaligus.` : ".") +
+        sisaManual,
+      ...umum,
     };
   } catch (err) {
     return { error: pesanGalatUntukLayar("tukin.predikat-kinerja.actions#1", err, "Terjadi kesalahan") };

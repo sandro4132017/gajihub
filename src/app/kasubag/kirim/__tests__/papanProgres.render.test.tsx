@@ -67,13 +67,16 @@ describe("PapanProgres (Export ADK)", () => {
     expect(html).toContain("Total 1 Unit Kerja");
   });
 
-  it("berhalaman 10 baris; parameter paginasi halUnit/perUnit membawa filter halaman", () => {
+  it("bawaan 3 baris per halaman (pindah halaman, bukan menggulir); halUnit/perUnit membawa filter", () => {
     const html = render();
-    expect(html).toContain("Unit Lain 06");
-    expect(html).not.toContain("Unit Lain 07"); // baris ke-11 ada di halaman 2
+    expect(html).not.toContain("Unit Lain 00"); // baris ke-4 ada di halaman 2
     expect(html).toMatch(/halUnit=2/);
     expect(html).toMatch(/adk=tukin/);
-    expect(render({ hal: "2" })).toContain("Unit Lain 11");
+    expect(html).toMatch(/Menampilkan <strong[^>]*>1<\/strong>-<strong[^>]*>3<\/strong> dari <strong[^>]*>15<\/strong>/);
+    expect(render({ hal: "2" })).toContain("Unit Lain 00");
+    // Ukuran tetap 3, tanpa pilihan "Tampilkan"; ?perUnit= lain diabaikan.
+    expect(html).not.toContain("Tampilkan");
+    expect(render({ per: "10" })).not.toContain("Unit Lain 00");
   });
 
   it("pembaca tanpa wewenang tidak mendapat tombol Kembalikan", () => {

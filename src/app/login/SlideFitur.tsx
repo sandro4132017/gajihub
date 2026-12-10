@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
-const DURASI_SLIDE_DETIK = 5;
+// 7 detik per slide; geseran keluar/masuk ~1,7 detik (lihat @keyframes gj-slide).
+const DURASI_SLIDE_DETIK = 7;
 
 type Slide = {
   judul: string;
@@ -11,18 +12,18 @@ type Slide = {
 // Data slide
 const SLIDE: Slide[] = [
   {
-    judul: "Tarik Data Presensi Otomatis",
-    teks: "Kehadiran pegawai langsung ditarik dari e-presensi",
+    judul: "Presensi Otomatis",
+    teks: "Data kehadiran diambil langsung dari e-Presensi, tanpa input ulang.",
     gambar: "/ilustrasi/ilustrasi1.png", 
   },
   {
-    judul: "Tiga Komponen, Satu Proses",
-    teks: "Hitung Tunjangan Kinerja, Uang Makan, dan Uang Lembur sekaligus.",
+    judul: "Tiga Tunjangan, Sekali Hitung",
+    teks: "Tukin, Uang Makan, dan Uang Lembur dihitung dalam satu proses.",
     gambar: "/ilustrasi/ilustrasi2.png", 
   },
   {
-    judul: "Dari Perhitungan hingga Siap Bayar",
-    teks: "Persetujuan berjenjang hingga ADK siap digunakan di Web Gaji.",
+    judul: "Siap Bayar Tanpa Bolak-balik",
+    teks: "Rekap dikirim ke PPABP, lalu ADK siap diunggah ke Web Gaji.",
     gambar: "/ilustrasi/ilustrasi3.png", 
   },
 ];
@@ -117,11 +118,11 @@ export function SlideFitur() {
       */}
       <style>{`
         @keyframes float-image {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-5px); }
+          0%, 100% { transform: translateY(0) rotate(0deg); }
+          50% { transform: translateY(-10px) rotate(-0.8deg); }
         }
         .animate-float {
-          animation: float-image 4s ease-in-out infinite;
+          animation: float-image 6s ease-in-out infinite;
         }
         @media (prefers-reduced-motion: reduce) {
           .animate-float { animation: none; }
@@ -184,7 +185,7 @@ export function SlideFitur() {
           {SLIDE.map((slide, i) => (
             <div
               key={slide.judul}
-              className="gj-slide flex flex-col items-center gap-3 text-center"
+              className="gj-slide gj-slide-teks flex flex-col items-center gap-3 text-center"
               style={jeda(i)}
             >
               <h2 className="text-balance text-[1.4rem] sm:text-[1.6rem] font-semibold leading-tight tracking-tight text-white">

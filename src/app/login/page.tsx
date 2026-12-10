@@ -20,6 +20,12 @@ function bacaPesanSso(nilai: string | undefined): string | undefined {
   }
 }
 
+/** Panel kanan masuk berjenjang waktu halaman dibuka - irama & kurva sama
+ *  dengan kartu dashboard (.gj-masuk, dikali --tempo). */
+function masuk(urut: number) {
+  return { animationDelay: `calc(${urut * 110}ms * var(--tempo))` };
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -46,14 +52,14 @@ export default async function LoginPage({
       <main className="min-h-0 overflow-y-auto px-6 sm:px-10">
         <div className="flex min-h-full items-center justify-center py-8">
         <div className="w-full max-w-sm">
-          <div className="flex justify-center">
+          <div className="gj-masuk flex justify-center" style={masuk(0)}>
             <GajihubLogo rupa="login" />
           </div>
 
-          <h1 className="mt-6 text-center text-[clamp(1.75rem,3.6vh,2.25rem)] font-extrabold tracking-tight text-navy">Login Gajihub.</h1>
+          <h1 style={masuk(1)} className="gj-masuk mt-6 text-center text-[clamp(1.75rem,3.6vh,2.25rem)] font-extrabold tracking-tight text-navy">Login Gajihub.</h1>
 
-          <p className="mt-2.5 text-center text-sm font-semibold leading-relaxed text-biru">
-            Perhitungan Tunjangan Kinerja, Uang Makan, dan Uang Lembur - dari Presensi sampai ADK
+          <p style={masuk(2)} className="gj-masuk mt-2.5 text-center text-sm font-semibold leading-relaxed text-biru">
+            Hadir tercatat, tunjangan tepat.
           </p>
 
           {/* Hasil percobaan SSO (kalau ada) muncul di ATAS pilihan masuk */}
@@ -63,7 +69,7 @@ export default async function LoginPage({
 
           {/* JALUR UTAMA: SSO NACO (AKUN SIAP ID) */}
           {adaSso && (
-            <div className="mt-7">
+            <div className="gj-masuk mt-7" style={masuk(3)}>
               <a
                 href="/login/sso"
                 className="btn btn-primary flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-base shadow-sm transition hover:shadow-md"
@@ -73,28 +79,27 @@ export default async function LoginPage({
                 </svg>
                 Masuk dengan Akun SIAP ID
               </a>
-              <p className="mt-3 text-center text-xs text-muted leading-relaxed">
-                Masuk memakai akun resmi Kementerian Ketenagakerjaan.
-              </p>
               {/* Akun Kemnaker menyimpan login-nya sendiri di browser (dipakai
                   bersama aplikasi Kemnaker lain), jadi tombol di atas bisa
                   langsung masuk sebagai akun terakhir tanpa form. Tautan ini
                   keluar dari Akun Kemnaker dulu supaya bisa memilih akun lain. */}
-              <p className="mt-1.5 text-center text-xs text-muted leading-relaxed">
-                Langsung masuk ke akun yang salah?{" "}
+              <p className="mt-3 text-center text-xs text-muted">
+                Bukan akunmu?{" "}
                 <a href={urlKeluarAkunKemnaker(konfigurasiSso()!)} className="font-semibold text-biru-deep hover:underline">
                   Keluar dari Akun Kemnaker
-                </a>{" "}
-                dulu, lalu masuk lagi dengan akunmu.
+                </a>
               </p>
             </div>
           )}
 
           {/* Form login lokal (akun uji coba / akun penguji) */}
           {tampilkanFormLokal && (
-            <div className="mt-8 border-t border-line pt-6">
-              <div className="mb-4 rounded-lg bg-teal-tint/60 p-2.5 text-center text-[11px] font-semibold text-navy">
-                Akun uji coba
+            <div className="gj-masuk mt-7" style={masuk(4)}>
+              {/* Pemisah bergaris - cukup satu label pendek, tanpa kotak. */}
+              <div className="mb-5 flex items-center gap-3 text-xs text-muted" role="separator" aria-label="atau akun uji coba">
+                <span className="h-px flex-1 bg-line" aria-hidden="true" />
+                atau akun uji coba
+                <span className="h-px flex-1 bg-line" aria-hidden="true" />
               </div>
               <LoginForm />
             </div>
@@ -107,7 +112,7 @@ export default async function LoginPage({
             </p>
           )}
 
-          <p className="mt-8 text-center text-xs text-muted">Kementerian Ketenagakerjaan Republik Indonesia</p>
+          <p style={masuk(5)} className="gj-masuk mt-8 text-center text-xs text-muted">Kementerian Ketenagakerjaan Republik Indonesia</p>
         </div>
         </div>
       </main>

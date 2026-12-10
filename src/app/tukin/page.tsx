@@ -2,7 +2,7 @@ import { daftarSatuanKerja } from "../../lib/daftarSatuanKerja";
 import Link from "next/link";
 import { prisma } from "../../lib/prisma";
 import { FilterBar } from "../../components/forms/FilterBar";
-import { periodePunyaTukin, resolvePeriode } from "../periodeDefault";
+import { periodePunyaTukin, resolvePeriodePenggajian } from "../periodeDefault";
 import { BadgeStatusKirim, keadaanKirimBaris } from "../../components/feedback/StatusKirimBaris";
 import { getSessionAccount } from "../../auth/getSessionAccount";
 import {
@@ -87,7 +87,7 @@ export default async function TukinPage({
   // Bawaannya periode TERBARU yang sudah punya kalkulasi DAN bulannya sudah
   // lewat - aturan yang sama dengan seluruh halaman berperiode lain, lihat
   // periodeDefault.ts.
-  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
+  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriodePenggajian(
     bulan,
     tahun,
     await periodePunyaTukin()

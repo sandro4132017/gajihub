@@ -4,9 +4,18 @@ import { pegawaiBukanUji } from "../lib/dataUji";
 /**
  * Periode default halaman - dipakai kalau user membuka halaman TANPA ?bulan=&tahun=.
  *
- * BAWAANNYA BULAN BERJALAN (keputusan user 2026-11-25: filter harus "real
- * time"). Menggantikan aturan 2026-08-18 yang memilih periode terbaru yang
- * datanya ada DAN bulannya sudah lewat.
+ * DUA BAWAAN, menurut jenis halaman (keputusan user 2026-12-03):
+ *   - `resolvePeriode`          -> BULAN BERJALAN. Halaman pemantauan harian
+ *     (presensi, monitoring & perintah lembur, kendala, hari libur).
+ *   - `resolvePeriodePenggajian` -> BULAN SEBELUMNYA. Halaman penggajian
+ *     (Kalkulasi Unit, dashboard Kasubag, Tukin, Uang Makan, Uang Lembur, ADK,
+ *     dashboard lintas unit): yang dikerjakan di bulan N adalah tutup bulan
+ *     N-1 - bulan berjalan belum lengkap presensinya, belum ada predikatnya,
+ *     dan belum ada yang dikirim.
+ * Bulan SELANJUTNYA tidak pernah jadi bawaan (belum ada data apa pun).
+ *
+ * Sejarah: 2026-08-18 "periode terbaru yang datanya ada & sudah lewat";
+ * 2026-11-25 semua halaman bulan berjalan; 2026-12-03 dipecah seperti di atas.
  *
  * Konsekuensi yang diterima: (1) angka bulan berjalan belum final - presensi
  * baru terisi sampai hari ini, jadi potongan, hari uang makan, dan jam lembur
@@ -37,6 +46,11 @@ export function periodeSekarang(waktu = new Date()): Periode {
   return { bulan: waktu.getMonth() + 1, tahun: waktu.getFullYear() };
 }
 
+/** PURE. Bulan sebelum `p` - Januari mundur ke Desember tahun lalu. */
+export function periodeSebelumnya(p: Periode): Periode {
+  return p.bulan === 1 ? { bulan: 12, tahun: p.tahun - 1 } : { bulan: p.bulan - 1, tahun: p.tahun };
+}
+
 /**
  * Resolusi periode dari query string + data yang benar-benar ada.
  *
@@ -62,6 +76,30 @@ export function resolvePeriode(
   // Salah satu terisi, satunya tidak: yang terisi tetap menang, sisanya diambil
   // dari periode default. Kalau tidak, ?bulan=7 tanpa tahun akan diam-diam
   // berpindah bulan juga.
+  return {
+    bulan: bulanSah ? b : dipilih.bulan,
+    tahun: tahunSah ? t : dipilih.tahun,
+  };
+}
+
+/**
+ * Sama dengan resolvePeriode, tetapi bawaannya BULAN SEBELUMNYA - untuk
+ * halaman penggajian (lihat catatan di kepala file). Pilihan di query string
+ * tetap dipakai apa adanya.
+ */
+export function resolvePeriodePenggajian(
+  bulan: string | undefined,
+  tahun: string | undefined,
+  tersedia: Periode[],
+  waktu = new Date()
+): Periode {
+  const b = Number(bulan);
+  const t = Number(tahun);
+  const bulanSah = Number.isInteger(b) && b >= 1 && b <= 12;
+  const tahunSah = Number.isInteger(t) && t >= 1000 && t <= 9999;
+  if (bulanSah && tahunSah) return { bulan: b, tahun: t };
+
+  const dipilih = periodeSebelumnya(pilihPeriodeDefault(tersedia, periodeSekarang(waktu)));
   return {
     bulan: bulanSah ? b : dipilih.bulan,
     tahun: tahunSah ? t : dipilih.tahun,

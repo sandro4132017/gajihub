@@ -13,7 +13,7 @@ import { HALAMAN } from "../../components/layout/layoutHalaman";
 import { SumberAcuan } from "../../components/shared/SumberAcuan";
 import { Paginasi, hitungPaginasi } from "../../components/tables/Paginasi";
 import { NAMA_BULAN } from "../../lib/format/bulan";
-import { periodePunyaUangMakan, resolvePeriode } from "../periodeDefault";
+import { periodePunyaUangMakan, resolvePeriodePenggajian } from "../periodeDefault";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +52,7 @@ export default async function UangMakanPage({
   );
 
   // Satu periode teresolusi otomatis (konsisten dengan /tukin dan /uang-lembur)
-  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriode(
+  const { bulan: periodeBulan, tahun: periodeTahun } = resolvePeriodePenggajian(
     bulan,
     tahun,
     await periodePunyaUangMakan()
@@ -179,18 +179,21 @@ export default async function UangMakanPage({
         satker={satkerEfektif}
       />
 
-      {pratinjauAdk ? (
-        <PratinjauAdkUangMakan
-          data={pratinjauAdk}
-          periodeBulan={periodeBulan}
-          periodeTahun={periodeTahun}
-          satuanKerja={satkerEfektif}
-        />
-      ) : (
-        <p className="card mt-4 p-4 text-sm text-muted">
-          Pilih satuan kerja untuk melihat pratinjau ADK harian.
-        </p>
-      )}
+      {/* id: tujuan tautan "Buka di halaman Uang Makan" dari Export ADK. */}
+      <div id="pratinjau-adk" className="scroll-mt-20">
+        {pratinjauAdk ? (
+          <PratinjauAdkUangMakan
+            data={pratinjauAdk}
+            periodeBulan={periodeBulan}
+            periodeTahun={periodeTahun}
+            satuanKerja={satkerEfektif}
+          />
+        ) : (
+          <p className="card mt-4 p-4 text-sm text-muted">
+            Pilih satuan kerja untuk melihat pratinjau ADK harian.
+          </p>
+        )}
+      </div>
 
       <div className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

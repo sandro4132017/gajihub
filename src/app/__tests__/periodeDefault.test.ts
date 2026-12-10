@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { pilihPeriodeDefault, periodeSekarang, resolvePeriode } from "../periodeDefault";
+import {
+  pilihPeriodeDefault,
+  periodeSebelumnya,
+  periodeSekarang,
+  resolvePeriode,
+  resolvePeriodePenggajian,
+} from "../periodeDefault";
 
 const P = (bulan: number, tahun: number) => ({ bulan, tahun });
 
@@ -61,5 +67,28 @@ describe("resolvePeriode", () => {
     for (const t of ["abc", "26", ""]) {
       expect(resolvePeriode(undefined, t, tersedia, waktu)).toEqual(P(8, 2026));
     }
+  });
+});
+
+describe("resolvePeriodePenggajian - bawaan BULAN SEBELUMNYA (keputusan user 2026-12-03)", () => {
+  const desember = new Date(2026, 11, 3);
+  const januari = new Date(2027, 0, 5);
+
+  it("tanpa query: bulan sebelum bulan berjalan", () => {
+    expect(resolvePeriodePenggajian(undefined, undefined, [], desember)).toEqual({ bulan: 11, tahun: 2026 });
+  });
+
+  it("Januari mundur ke Desember tahun lalu", () => {
+    expect(resolvePeriodePenggajian(undefined, undefined, [], januari)).toEqual({ bulan: 12, tahun: 2026 });
+    expect(periodeSebelumnya({ bulan: 1, tahun: 2027 })).toEqual({ bulan: 12, tahun: 2026 });
+  });
+
+  it("pilihan di query string tetap dipakai apa adanya, termasuk bulan berjalan", () => {
+    expect(resolvePeriodePenggajian("12", "2026", [], desember)).toEqual({ bulan: 12, tahun: 2026 });
+    expect(resolvePeriodePenggajian("abc", "2026", [], desember)).toEqual({ bulan: 11, tahun: 2026 });
+  });
+
+  it("halaman pemantauan tetap bulan berjalan", () => {
+    expect(resolvePeriode(undefined, undefined, [], desember)).toEqual({ bulan: 12, tahun: 2026 });
   });
 });

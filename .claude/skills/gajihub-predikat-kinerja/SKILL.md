@@ -21,6 +21,39 @@ e-Kinerja BKN, 28 pegawai Biro Keuangan dan BMN periode 6/2026. **Menutup
 open item #6** (format file rekap BKN yang selama ini belum ada contohnya).
 Ini sumber bobot **70% Tukin**, jadi salah baca = salah bayar.
 
+> **BERLAKU SEKARANG (keputusan user 2026-12-07) - mengalahkan riwayat di bawah
+> yang menyebut upsert "idempoten" atau NIP duplikat "menang tanpa peringatan":**
+> - **K1 - NIP kembar dalam satu upload** (sheet yang sama ATAU antar sheet/file
+>   periode yang sama, termasuk NIP yang ditolak parser di sheet lain): predikat
+>   SAMA -> digabung jadi satu baris (`gabungkanBarisKembar`, dilaporkan
+>   `jumlahKembarDigabung`); predikat BEDA -> SEMUA barisnya ditolak
+>   (`ALASAN_NIP_KEMBAR_BEDA`). Dua TODO(confirm) soal duplikat/kembar di bawah
+>   sudah TERJAWAB untuk kasus dalam satu upload.
+> - **K2 - `sourceSyncedAt`** = kapan angka yang memengaruhi bayaran (predikat /
+>   `nilaiAngka`) terakhir berubah. Create selalu mencap; update mencap HANYA
+>   untuk `berubahNilai` (dan "baru" yang keburu dibuat proses lain); `sama` ->
+>   tanpa operasi tulis. Ini memperbaiki cap palsu "predikat kinerja berubah".
+> - **K3 - file BKN tetap MENIMPA `MANUAL_ENTRY` / `MANUAL_EDIT`**, bukan
+>   ditolak; penimpaan itu hanya DILAPORKAN (`menimpaInputManual`) dan masuk
+>   audit. Bentrok dengan data tersimpan dari upload SEBELUMNYA tetap DITIMPA
+>   dan tercatat (bukan ditolak) - ini yang menjawab TODO(confirm) soal bentrok
+>   antar-upload di bawah.
+> - **K4 - ~186 cap palsu di production TIDAK diperbaiki otomatis** (nilai lama
+>   tidak tersimpan). Pilihan user: hitung ulang (reset approval ke DRAFT) atau
+>   dibiarkan. Cara membuka November untuk unit itu: PPABP mengembalikan rekap
+>   Tukin November -> upload ulang -> hitung ulang -> kirim lagi.
+> - **Perilaku parser (2026-12-07)**: judul kolom yang berulang dan kepala blok
+>   dilewati diam-diam; baris "Periode" yang berbeda di tengah sheet membuat
+>   sheet error; baris footer satu sel teks dilewati diam-diam; baris NIP kosong
+>   tetapi berisi predikat/nama tetap DILAPORKAN.
+> - **Periode yang semua barisnya ditolak** (mis. rekap Tukin sudah dikirim ke
+>   PPABP / terkunci) TETAP muncul di laporan, dengan strip "0 tersimpan -
+>   rekap Tukin sudah dikirim ke PPABP (terkunci)" + jumlah sama / berbeda.
+> - **Klasifikasi** (`selisihPredikatKinerja.ts`, pure): baru / berubahNilai /
+>   berubahKeterangan / sama, + menimpaManual. Hanya baru dan berubahNilai yang
+>   memicu peringatan hitung ulang Tukin.
+> - **Belum diuji**: upload nyata di staging.
+
 **Bentuk file** (didokumentasikan lengkap di kepala
 `src/business-logic/rekapPredikatKinerja.ts`): 3 baris kepala (instansi /
 unit penilaian / "Periode Bulanan 6 Tahun 2026"), baris kosong, lalu header
@@ -101,12 +134,11 @@ periode, di bawah Sebaran.
   seharusnya mengirim file berbeda tiap unit dan tidak dipunyai sistem. Yang
   menentukan tetap kolom "Belum punya predikat" di atasnya.
 
-**Celah yang MASIH terbuka**: kalau NIP yang SAMA muncul di dua file dengan
-predikat BERBEDA, yang terakhir diupload menang tanpa peringatan apa pun
-(upsert). Ini satu-satunya jalur saling-timpa yang tersisa - sama mekanismenya
-dengan duplikat dalam satu file yang sudah tercatat di bawah. TODO(confirm):
-perlu diputuskan apakah predikat yang bentrok ditolak, atau ditulis dengan
-peringatan eksplisit.
+**Bentrok antar-upload (2026-12-07)**: NIP yang SAMA di dua upload dengan
+predikat BERBEDA - yang terakhir diupload menimpa, dan penimpaan itu
+DILAPORKAN dan diaudit (bukan ditolak). Kasus dalam SATU upload sudah diputuskan
+di K1 (kembar beda predikat -> semua ditolak); TODO(confirm) yang tersisa hanya
+soal apakah penimpaan antar-upload perlu konfirmasi eksplisit, bukan penolakan.
 
 **Riwayat predikat di `/pegawai`**: halaman detail Data Pegawai sekarang
 punya panel "Riwayat predikat kinerja" (periode, predikat, nilai persen,
@@ -139,8 +171,10 @@ Server Action pakai named import - lihat gotcha di bagian gaji induk.
   semua nilai 100%.
 
 **Data hasil verifikasi SENGAJA TIDAK di-revert** - 28 predikat periode
-6/2026 itu data nyata yang berguna buat demo. Upsert-nya idempoten, jadi
-upload ulang file yang sama aman.
+6/2026 itu data nyata yang berguna buat demo. Upload ulang file yang sama
+(sejak 2026-12-07) tidak menulis apa-apa - baris sama dilaporkan "Tidak ada
+perubahan" - jadi aman. (Sebelumnya disebut "upsert idempoten"; itu kini
+diganti klasifikasi baru/berubah/sama - lihat BERLAKU SEKARANG di atas.)
 
 ### Kelola predikat kinerja per orang (tambah / ubah / hapus)
 
@@ -216,6 +250,6 @@ di database cuma **27 orang** - 2 baris di file itu duplikat persis
 (JAGADITYA SARASWATI & WIRAPATI ANGGARA, isinya identik) yang meng-upsert ke
 kunci unik yang sama. Tidak ada data hilang, TAPI kalau suatu saat NIP yang
 sama muncul dua kali dengan predikat BERBEDA, yang terakhir menang tanpa
-peringatan. TODO(confirm): perlu diputuskan apakah duplikat dalam satu file
-harus ditolak/diperingatkan.
+peringatan. **TERJAWAB 2026-12-07 (K1)**: duplikat dalam satu upload dengan
+predikat sama digabung dan dilaporkan; predikat beda ditolak semua baris.
 
